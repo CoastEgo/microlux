@@ -171,7 +171,7 @@ def dot_product(a, b):
     return jnp.real(a) * jnp.real(b) + jnp.imag(a) * jnp.imag(b)
 
 
-def basic_partial(z, theta, rho, q, s, caustic_crossing):
+def basic_partial(z, theta, rho, q, s):
     """
 
     basic partial derivatives of the lens equation with respect to zeta, z, and theta used in the error estimation.
@@ -185,45 +185,31 @@ def basic_partial(z, theta, rho, q, s, caustic_crossing):
     de_z = (de_zeta - parZetaConZ * jnp.conj(de_zeta)) / detJ
     deXProde2X = (rho**2 + jnp.imag(de_z**2 * de_zeta * par2ConZetaZ)) / detJ
 
-    def get_de_deXPro_de2X(carry):
-        # now only calculate the derivative of x'^x'' with respect to \theta if caustic_crossing is True which is used in e4 calculation
-        # still need to test weather this is robust enough for the case that source is very close to the caustic but not crossing it
-
-        de2_zeta = -rho * jnp.exp(1j * theta)
-        de2_zetaConj = -rho * jnp.exp(-1j * theta)
-        par3ConZetaZ = 6 / (1 + q) * (1 / (z - s) ** 4 + q / (z) ** 4)
-        de2_z = (
-            de2_zeta
-            - jnp.conj(par2ConZetaZ) * jnp.conj(de_z) ** 2
-            - parZetaConZ * (de2_zetaConj - par2ConZetaZ * de_z**2)
-        ) / detJ
-        # deXProde2X_test = 1/(2*1j)*(de2_z*jnp.conj(de_z)-de_z*jnp.conj(de2_z))
-        # jax.debug.print('deXProde2X_test error is {}',jnp.nansum(jnp.abs(deXProde2X_test-deXProde2X)))
-        de_deXPro_de2X = (
-            1
-            / detJ**2
-            * jnp.imag(
-                detJ
-                * (
-                    de2_zeta * par2ConZetaZ * de_z**2
-                    + de_zeta * par3ConZetaZ * de_z**3
-                    + de_zeta * par2ConZetaZ * 2 * de_z * de2_z
-                )
-                + (
-                    jnp.conj(par2ConZetaZ) * jnp.conj(de_z) * jnp.conj(parZetaConZ)
-                    + parZetaConZ * par2ConZetaZ * de_z
-                )
-                * de_zeta
-                * par2ConZetaZ
-                * de_z**2
-            )
+    # Always compute D' for e4: gradients can be under-resolved near a caustic
+    # even when the source boundary has no image creation or destruction.
+    de2_zeta = -rho * jnp.exp(1j * theta)
+    de2_zetaConj = -rho * jnp.exp(-1j * theta)
+    par3ConZetaZ = 6 / (1 + q) * (1 / (z - s) ** 4 + q / (z) ** 4)
+    de2_z = (
+        de2_zeta
+        - jnp.conj(par2ConZetaZ) * jnp.conj(de_z) ** 2
+        - parZetaConZ * (de2_zetaConj - par2ConZetaZ * de_z**2)
+    ) / detJ
+    # Primes denote total theta derivatives along z(theta), with rho, q, s fixed.
+    # Let K = parZetaConZ, L = par2ConZetaZ, and A = z'^2 * zeta' * L.
+    # J = 1 - |K|^2 gives J' = -2 * Re(K * L * z').
+    # D = (rho^2 + Im(A)) / J, so the complete quotient rule is
+    # D' = [J * Im(A') - (rho^2 + Im(A)) * J'] / J^2.
+    detJ_prime = -2 * jnp.real(parZetaConZ * par2ConZetaZ * de_z)
+    de_deXPro_de2X = (
+        detJ
+        * jnp.imag(
+            de2_zeta * par2ConZetaZ * de_z**2
+            + de_zeta * par3ConZetaZ * de_z**3
+            + de_zeta * par2ConZetaZ * 2 * de_z * de2_z
         )
-        return de_deXPro_de2X
-
-    de_deXPro_de2X = jax.lax.cond(
-        caustic_crossing, get_de_deXPro_de2X, lambda x: jnp.zeros_like(deXProde2X), None
-    )
-    # deXProde2X = jax.lax.stop_gradient(deXProde2X)
+        - (rho**2 + jnp.imag(de_z**2 * de_zeta * par2ConZetaZ)) * detJ_prime
+    ) / detJ**2
     return deXProde2X, de_z, de_deXPro_de2X
 
 

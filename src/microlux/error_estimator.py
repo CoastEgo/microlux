@@ -79,7 +79,7 @@ def error_critial(pos_idx, neg_idx, i, create, parity, deXProde2X, z, de_z):
     dAcP = 0.5 * (dAcP_v1 + dAcP_v2)
 
     # ce1=1/48*jnp.abs(deXProde2X[i,pos_idx]+deXProde2X[i,neg_idx])*theta_wave**3 # old version
-    ce1 = 0.5 * jnp.abs(dAcP - dAcP_v2)  # new version of error term 1
+    ce1 = 0.5 * jnp.abs(dAcP_v1 - dAcP_v2)  # disagreement of the two estimates
     ce2 = (
         3
         / 2
@@ -113,9 +113,7 @@ def error_sum(Roots_State, rho, q, s, mask=None):
     if mask is None:
         mask = ~jnp.isnan(z)
     caustic_crossing = (Is_create[3, :] != 0).any()
-    deXProde2X, de_z, de_deXPro_de2X = basic_partial(
-        z, theta, rho, q, s, caustic_crossing
-    )
+    deXProde2X, de_z, de_deXPro_de2X = basic_partial(z, theta, rho, q, s)
     deXProde2X = jnp.where(mask, deXProde2X, 0.0)
     de_z = jnp.where(mask, de_z, 0.0)
     de_deXPro_de2X = jnp.where(mask, de_deXPro_de2X, 0.0)
