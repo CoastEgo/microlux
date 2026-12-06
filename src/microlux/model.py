@@ -37,7 +37,9 @@ def point_light_curve(trajectory, s, q, rho, tol, return_num: bool = False):
     Args:
         trajectory: The trajectory of the lensing event in center-of-mass coordinates.
         s: Binary lens separation, scalar or shape `(N,)` matching trajectory.
-        q: The mass ratio of the secondary lens to the primary lens.
+        q (float): Positive secondary-to-primary mass ratio. Values greater than
+            one are supported by exchanging mass labels internally; see
+            [`microlux.extended_light_curve`][] for the coordinate convention.
         rho: The source radius in units of the Einstein radius.
         tol: The absolute tolerance for the point-source validity checks.
         return_num: Whether to return the number of physical images. Defaults to False.
@@ -49,6 +51,11 @@ def point_light_curve(trajectory, s, q, rho, tol, return_num: bool = False):
 
     A tuple `(magnification, cond)`, or `(magnification, cond, image_count)` if `return_num=True`.
     """
+
+    # Exchange mass labels via a pi rotation of the complete COM trajectory.
+    swap = q > 1.0
+    trajectory = jnp.where(swap, -trajectory, trajectory)
+    q = jnp.where(swap, 1.0 / q, q)
 
     # Transform from center-of-mass to low-mass coordinate system
     trajectory_l = to_lowmass(s, q, trajectory)
@@ -126,7 +133,9 @@ def binary_mag(
         u_0: The impact parameter of the source trajectory.
         t_E: The Einstein crossing time.
         rho: The source radius normalized to the Einstein radius.
-        q: The mass ratio of the secondary lens to the primary lens.
+        q (float): Positive secondary-to-primary mass ratio, including values
+            greater than one. Mass labels are exchanged internally as described
+            in [`microlux.extended_light_curve`][].
         s: The projected separation of the binary lens system normalized to the Einstein radius.
         alpha_deg: The angle between the source trajectory and the binary axis in degrees.
         times: The times at which to compute the model.
@@ -142,7 +151,9 @@ def binary_mag(
         magnification: The magnification of the source at the given times.
         info: Additional information about the computation used for debugging if return_info is True.
             The structure is `(trajectory_l, rho, s, q, roots_state, error_state)`, with an epoch axis on the arrays.
-            `trajectory_l` uses the low-mass lens coordinate system. Point-source epochs contain placeholder
+            `trajectory_l` and roots use the internal low-mass frame. For input
+            `q > 1`, this is the exchanged frame and the returned `q` is `1/q`.
+            Point-source epochs contain placeholder
             contour states; use the returned `magnification` array for the light curve.
             See [`microlux.utils.Iterative_State`][] and [`microlux.utils.Error_State`][] for state fields.
     """
@@ -213,14 +224,31 @@ def extended_light_curve(
         low-mass coordinates for the calculation.
 
     Args:
-        trajectory: The trajectory in the center-of-mass coordinate system.
+        trajectory (jax.Array): Complex source positions in the center-of-mass,
+            instantaneous binary-axis frame, including any parallax displacement.
         s: Binary lens separation, scalar or shape `(N,)` matching trajectory.
+        q (float): Positive secondary-to-primary mass ratio. Values greater than
+            one are normalized by exchanging mass labels after trajectory construction.
         limb_darkening: An `AbstractLimbDarkening` instance providing `profile` and `cumulative_profile`,
             or None for a uniformly bright source. Defaults to None.
         n_annuli: The number of equal-area annuli for the limb darkening calculation. Defaults to 10.
             Increase this value to check convergence.
 
     For the definition of the other parameters, please see [`microlux.binary_mag`][].
+
+    Notes:
+        The input lens positions are `-s*q/(1+q)` and `s/(1+q)`, with mass fractions
+        `1/(1+q)` and `q/(1+q)`, respectively. For `q > 1`, the complete trajectory
+        is rotated by pi (`trajectory -> -trajectory`) and `q` becomes `1/q`.
+        Separation, source radius, and scalar magnification are unchanged by this
+        relabeling. Both point-source checks and contour integration use this frame.
+
+        This transformation also applies to trajectories with parallax or orbital
+        motion. It rotates the binary-axis coordinates, not the North/East sky
+        basis: `pi_E_N`, `pi_E_E`, observer displacements, and the parallax reference
+        epoch stay unchanged. See
+        [`TrajectoryModel.calculate_trajectory`][microlux.trajectory.TrajectoryModel.calculate_trajectory]
+        for exchanging trajectory parameters, including magnification-center offsets.
 
     Returns:
         magnification: The magnification of the source at the given trajectory points.
@@ -230,6 +258,11 @@ def extended_light_curve(
     """
 
     s = jnp.broadcast_to(jnp.asarray(s), trajectory.shape)
+
+    # Exchange mass labels via a pi rotation of the complete COM trajectory.
+    swap = q > 1.0
+    trajectory = jnp.where(swap, -trajectory, trajectory)
+    q = jnp.where(swap, 1.0 / q, q)
 
     # Transform from center-of-mass to low-mass coordinate system
     trajectory_l = to_lowmass(s, q, trajectory)
