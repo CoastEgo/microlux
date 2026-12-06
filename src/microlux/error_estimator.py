@@ -79,7 +79,7 @@ def error_critial(pos_idx, neg_idx, i, create, parity, deXProde2X, z, de_z):
     dAcP = 0.5 * (dAcP_v1 + dAcP_v2)
 
     # ce1=1/48*jnp.abs(deXProde2X[i,pos_idx]+deXProde2X[i,neg_idx])*theta_wave**3 # old version
-    ce1 = 0.5 * jnp.abs(dAcP - dAcP_v2)  # new version of error term 1
+    ce1 = 0.5 * jnp.abs(dAcP_v1 - dAcP_v2)  # disagreement of the two estimates
     ce2 = (
         3
         / 2
