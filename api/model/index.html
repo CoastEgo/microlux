@@ -908,6 +908,8 @@ The structure is <code>(trajectory_l, rho, s, q, roots_state, error_state)</code
 <code>q &gt; 1</code>, this is the exchanged frame and the returned <code>q</code> is <code>1/q</code>.
 Point-source epochs contain placeholder
 contour states; use the returned <code>magnification</code> array for the light curve.
+With limb darkening, states describe the outermost radius except
+<code>error_state.exceed_flag</code>, which is true if any annulus exceeds capacity.
 See <a class="autorefs autorefs-internal" href="../utils/#microlux.Iterative_State"><code>microlux.utils.Iterative_State</code></a> and <a class="autorefs autorefs-internal" href="../utils/#microlux.Error_State"><code>microlux.utils.Error_State</code></a> for state fields.</p>
           </div>
         </li>
@@ -1126,7 +1128,9 @@ for exchanging trajectory parameters, including magnification-center offsets.</p
           <div class="doc-md-description">
             <p>Additional information about the computation used for debugging if return_info is True.
 See <a class="autorefs autorefs-internal" href="#microlux.binary_mag"><code>microlux.binary_mag</code></a> for the layout and point-source placeholders. For epochs using
-contour integration with limb darkening, the states are from the outermost source radius.</p>
+contour integration with limb darkening, the states are from the outermost
+source radius except <code>error_state.exceed_flag</code>, which reports capacity
+exhaustion in any annulus. This flag does not estimate annulus discretization error.</p>
           </div>
         </li>
     </ul>
