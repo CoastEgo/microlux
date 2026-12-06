@@ -99,6 +99,22 @@ class TrajectoryModel(NamedTuple):
             The reference s, alpha_rad, and orbital rates refer to t0_com.
             The parallax reference epoch t0_par is independent of this epoch.
 
+        Mass labels:
+            The model accepts any positive q and retains the input labels.
+            Pass the complete returned trajectory to extended_light_curve, which
+            internally maps (trajectory, q) to (-trajectory, 1/q) when q > 1.
+            This is a rotation of the binary-axis frame, not of the North/East
+            sky basis. Keep pi_E_N, pi_E_E, delta_s, and t0_par unchanged.
+
+            To represent the same trajectory with exchanged parameters, set
+            q_new = 1/q and alpha_new = alpha_rad + pi. With photo_center=False,
+            t0 and u0 stay unchanged. With photo_center=True, define
+            d = s - 1/s for s > 1 and d = 0 otherwise, and also set
+            `t0_new = t0 + tE*d*cos(alpha_rad)` and
+            `u0_new = u0 + d*sin(alpha_rad)`.
+            These shifts preserve the center-of-mass orbital reference epoch.
+            The same projected circular orbit uses unchanged orbital rates.
+
         Circular orbit:
             Away from the numerical boundary handling below, the circular
             constraint fixes the line-of-sight separation s_z/s = -gamma1/gamma3

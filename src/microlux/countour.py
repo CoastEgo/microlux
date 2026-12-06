@@ -121,7 +121,12 @@ def contour_integral(
 
     Args:
         trajectory_l: Source position in the low-mass lens coordinate system.
-            Convert center-of-mass coordinates with `to_lowmass` before calling this function.
+            For `0 < q <= 1`, convert center-of-mass coordinates with `to_lowmass`.
+        q (float): Mass ratio in the low-mass frame, with `0 < q <= 1`. This
+            low-level function does not exchange mass labels. Prefer
+            [`microlux.extended_light_curve`][] for arbitrary positive input ratios.
+            An existing internal position with `q > 1` transforms as
+            `(trajectory_l, q) -> (s - trajectory_l, 1/q)`.
         default_strategy: The default strategy for the contour integration. The array length will be added gradually according to this strategy.
             For example, if the default_strategy is (60, 80, 150), the array length in each layer will be 60, 140, 290, respectively.
         analytic: Use implicit root derivatives on the final sampling mesh to support
