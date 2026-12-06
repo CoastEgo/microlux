@@ -155,6 +155,8 @@ def binary_mag(
             `q > 1`, this is the exchanged frame and the returned `q` is `1/q`.
             Point-source epochs contain placeholder
             contour states; use the returned `magnification` array for the light curve.
+            With limb darkening, states describe the outermost radius except
+            `error_state.exceed_flag`, which is true if any annulus exceeds capacity.
             See [`microlux.utils.Iterative_State`][] and [`microlux.utils.Error_State`][] for state fields.
     """
     # Here the parameterization is consistent with Mulensmodel and VBBinaryLensing
@@ -254,7 +256,9 @@ def extended_light_curve(
         magnification: The magnification of the source at the given trajectory points.
         info: Additional information about the computation used for debugging if return_info is True.
             See [`microlux.binary_mag`][] for the layout and point-source placeholders. For epochs using
-            contour integration with limb darkening, the states are from the outermost source radius.
+            contour integration with limb darkening, the states are from the outermost
+            source radius except `error_state.exceed_flag`, which reports capacity
+            exhaustion in any annulus. This flag does not estimate annulus discretization error.
     """
 
     s = jnp.broadcast_to(jnp.asarray(s), trajectory.shape)
@@ -298,8 +302,11 @@ def extended_light_curve(
 
             mag_annuli = jnp.diff(mag_concentric * rho_frac2, prepend=0)
             total_mag = jnp.sum(mag_annuli * surface_brightness)
-            # return the info of the last annulus
+            # Keep the outer mesh diagnostics, but report failure in any annulus.
             info_last = jax.tree.map(lambda x: x[-1], info)
+            info_last = info_last[:-1] + (
+                info_last[-1]._replace(exceed_flag=jnp.any(info[-1].exceed_flag)),
+            )
             return total_mag, info_last
 
         mag_contour = mag_limbdarkening
