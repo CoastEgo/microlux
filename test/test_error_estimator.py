@@ -31,10 +31,10 @@ def test_wedge_theta_derivative_includes_jacobian_denominator():
     z = jnp.array([0.3 + 0.2j, 1.4 + 0.5j, -0.7 + 0.3j])
     theta = jnp.array([0.2, 1.3, 2.8])
     rho, q, s = 0.05, 0.03, 1.2
-    _, velocity, derivative = basic_partial(z, theta, rho, q, s, True)
+    _, velocity, derivative = basic_partial(z, theta, rho, q, s)
     # Independent chain rule along the implicit image velocity dz/dtheta.
     _, expected = jax.jvp(
-        lambda roots, angles: basic_partial(roots, angles, rho, q, s, True)[0],
+        lambda roots, angles: basic_partial(roots, angles, rho, q, s)[0],
         (z, theta),
         (velocity, jnp.ones_like(theta)),
     )

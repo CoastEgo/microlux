@@ -3,6 +3,7 @@ import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+import VBMicrolensing
 from matplotlib import gridspec
 from microlux import binary_mag, contour_integral
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
@@ -59,6 +60,60 @@ def test_analytic_gradient_uses_selected_contour(strategy, exceeded):
         assert strategy[0] < count < sum(strategy[:2]) - 2
     np.testing.assert_allclose([mag, info_mag], raw_mag, rtol=1e-12)
     np.testing.assert_allclose(gradient, expected, rtol=1e-7, atol=1e-7)
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize(
+    "differentiate", [jax.jacfwd, jax.jacrev], ids=["forward", "reverse"]
+)
+def test_gradients_near_caustic_without_crossing(differentiate):
+    # These source boundaries have no image creation/destruction. Gating e4 on
+    # crossing nevertheless left t0 and alpha derivatives with the wrong sign.
+    params = np.array([8280.0, 0.1, 40.0, 0.01, 0.2, 0.9, 60.0])
+    times = params[0] + np.array([-2.32, -2.314])
+
+    def evaluate(p):
+        mag, info = binary_mag(*p, times, tol=1e-3, retol=1e-3, return_info=True)
+        mesh, error = info[-2:]
+        return mag, (mag, mesh.sample_num, mesh.Is_create, error.exceed_flag)
+
+    gradient, (mag, count, creates, exceeded) = jax.jit(
+        differentiate(evaluate, has_aux=True)
+    )(jnp.asarray(params))
+    assert np.all(np.asarray(count) > 0)  # Actually exercise contour integration.
+    assert not np.asarray(creates)[:, 3, :].any()
+    assert not np.asarray(exceeded).any()
+
+    vbm = VBMicrolensing.VBMicrolensing()
+    vbm.Tol, vbm.RelTol = 1e-10, 1e-12
+
+    def reference(p):
+        t0, u0, te, rho, q, s, alpha_deg = p
+        values = [
+            np.log(s),
+            np.log(q),
+            u0,
+            np.pi + np.deg2rad(alpha_deg),
+            np.log(rho),
+            np.log(te),
+            t0,
+        ]
+        return np.asarray(vbm.BinaryLightCurve(values, times.tolist())[0])
+
+    # Check finite-difference convergence independently of the AD result.
+    steps = np.array([1e-3, 2.5e-5, 1e-3, 2.5e-6, 5e-5, 5e-5, 2.5e-3]) / 32
+    references = []
+    for scale in (1.0, 0.5):
+        columns = []
+        for delta in np.diag(steps * scale):
+            step = delta.sum()
+            columns.append(
+                (reference(params + delta) - reference(params - delta)) / (2 * step)
+            )
+        references.append(np.column_stack(columns))
+    np.testing.assert_allclose(references[0], references[1], rtol=1e-4, atol=1e-7)
+    np.testing.assert_allclose(mag, reference(params), rtol=1e-3, atol=1e-3)
+    np.testing.assert_allclose(gradient, references[1], rtol=2e-2, atol=2e-4)
 
 
 def grad_test(t_0, u_0, t_E, rho, q, s, alpha_deg, times, retol, tol):
