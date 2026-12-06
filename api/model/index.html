@@ -803,9 +803,12 @@ which is <strong>not</strong> in an adaptive scheme. So the tolerance of the lim
         </li>
         <li class="doc-section-item field-body">
             <b><code>q</code></b>
+              (<code><span title="float">float</span></code>)
           –
           <div class="doc-md-description">
-            <p>The mass ratio of the secondary lens to the primary lens.</p>
+            <p>Positive secondary-to-primary mass ratio, including values
+greater than one. Mass labels are exchanged internally as described
+in <a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -901,7 +904,9 @@ If False, differentiate through the adaptive iterations in forward mode.</p>
           <div class="doc-md-description">
             <p>Additional information about the computation used for debugging if return_info is True.
 The structure is <code>(trajectory_l, rho, s, q, roots_state, error_state)</code>, with an epoch axis on the arrays.
-<code>trajectory_l</code> uses the low-mass lens coordinate system. Point-source epochs contain placeholder
+<code>trajectory_l</code> and roots use the internal low-mass frame. For input
+<code>q &gt; 1</code>, this is the exchanged frame and the returned <code>q</code> is <code>1/q</code>.
+Point-source epochs contain placeholder
 contour states; use the returned <code>magnification</code> array for the light curve.
 See <a class="autorefs autorefs-internal" href="../utils/#microlux.Iterative_State"><code>microlux.utils.Iterative_State</code></a> and <a class="autorefs autorefs-internal" href="../utils/#microlux.Error_State"><code>microlux.utils.Error_State</code></a> for state fields.</p>
           </div>
@@ -954,9 +959,12 @@ low-mass coordinates for the calculation.</p>
         </li>
         <li class="doc-section-item field-body">
             <b><code>q</code></b>
+              (<code><span title="float">float</span></code>)
           –
           <div class="doc-md-description">
-            <p>The mass ratio of the secondary lens to the primary lens.</p>
+            <p>Positive secondary-to-primary mass ratio. Values greater than
+one are supported by exchanging mass labels internally; see
+<a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a> for the coordinate convention.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -1041,9 +1049,11 @@ low-mass coordinates for the calculation.</p>
     <ul>
         <li class="doc-section-item field-body">
             <b><code>trajectory</code></b>
+              (<code><span title="jax.Array">Array</span></code>)
           –
           <div class="doc-md-description">
-            <p>The trajectory in the center-of-mass coordinate system.</p>
+            <p>Complex source positions in the center-of-mass,
+instantaneous binary-axis frame, including any parallax displacement.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -1051,6 +1061,15 @@ low-mass coordinates for the calculation.</p>
           –
           <div class="doc-md-description">
             <p>Binary lens separation, scalar or shape <code>(N,)</code> matching trajectory.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>q</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Positive secondary-to-primary mass ratio. Values greater than
+one are normalized by exchanging mass labels after trajectory construction.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -1078,6 +1097,21 @@ Increase this value to check convergence.</p>
     </ul>
         <p>For the definition of the other parameters, please see <a class="autorefs autorefs-internal" href="#microlux.binary_mag"><code>microlux.binary_mag</code></a>.</p>
 
+
+<details class="notes" open>
+  <summary>Notes</summary>
+  <p>The input lens positions are <code>-s*q/(1+q)</code> and <code>s/(1+q)</code>, with mass fractions
+<code>1/(1+q)</code> and <code>q/(1+q)</code>, respectively. For <code>q &gt; 1</code>, the complete trajectory
+is rotated by pi (<code>trajectory -&gt; -trajectory</code>) and <code>q</code> becomes <code>1/q</code>.
+Separation, source radius, and scalar magnification are unchanged by this
+relabeling. Both point-source checks and contour integration use this frame.</p>
+<p>This transformation also applies to trajectories with parallax or orbital
+motion. It rotates the binary-axis coordinates, not the North/East sky
+basis: <code>pi_E_N</code>, <code>pi_E_E</code>, observer displacements, and the parallax reference
+epoch stay unchanged. See
+<a class="autorefs autorefs-internal" href="../trajectory/#microlux.trajectory.TrajectoryModel.calculate_trajectory"><code>TrajectoryModel.calculate_trajectory</code></a>
+for exchanging trajectory parameters, including magnification-center offsets.</p>
+</details>
 
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
@@ -1130,7 +1164,19 @@ So we use this pre-define shaped array to solve this problem.</p>
           –
           <div class="doc-md-description">
             <p>Source position in the low-mass lens coordinate system.
-Convert center-of-mass coordinates with <code>to_lowmass</code> before calling this function.</p>
+For <code>0 &lt; q &lt;= 1</code>, convert center-of-mass coordinates with <code>to_lowmass</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>q</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Mass ratio in the low-mass frame, with <code>0 &lt; q &lt;= 1</code>. This
+low-level function does not exchange mass labels. Prefer
+<a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a> for arbitrary positive input ratios.
+An existing internal position with <code>q &gt; 1</code> transforms as
+<code>(trajectory_l, q) -&gt; (s - trajectory_l, 1/q)</code>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
