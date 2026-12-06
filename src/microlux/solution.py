@@ -167,28 +167,36 @@ def get_sorted_roots(roots, parity, sort_flag, max_unsorted_num):
     flase_i = jnp.where(~sort_flag, size=max_unsorted_num, fill_value=-1)[0]
     indices_update, _ = lax.scan(sort_body1, indices, flase_i)
 
-    def sort_body2(indices_temp, i):  # sort the roots and parity for new-old pairs
-        def False_fun(indices_temp):
+    # Earlier boundaries affect both rows of each later boundary. Carry their
+    # five-column permutation instead of rewriting every suffix; match in that
+    # same order to preserve tie-breaking, including NaN slots.
+    def sort_body2(permutation, i):
+        def update(permutation):
+            left = indices_update[i, permutation]
+            right = indices_update[i + 1, permutation]
             sort_indices = find_nearest(
-                roots[i, indices_temp[i]],
-                parity[i, indices_temp[i]],
-                roots[i + 1, indices_temp[i + 1]],
-                parity[i + 1, indices_temp[i + 1]],
+                roots[i, left],
+                parity[i, left],
+                roots[i + 1, right],
+                parity[i + 1, right],
             )
+            return permutation[sort_indices]  # P_new[j] = P[S[j]].
 
-            cond = jnp.arange(roots.shape[0])[:, None] < i + 1
-            indices_temp = jnp.where(cond, indices_temp, indices_temp[:, sort_indices])
+        permutation = lax.cond(i == -2, lambda p: p, update, permutation)
+        return permutation, permutation
 
-            return indices_temp
-
-        indices_temp = lax.cond(i == -2, lambda x: x, False_fun, indices_temp)
-
-        return indices_temp, i
-
-    resort_i = jnp.where(
-        (~sort_flag[0:-1]) & (sort_flag[1:]), size=max_unsorted_num, fill_value=-2
-    )[0]
-    indices_update2, _ = lax.scan(sort_body2, indices_update, resort_i)
+    boundary = ((~sort_flag[:-1]) & sort_flag[1:]).reshape(-1)
+    resort_i = jnp.where(boundary, size=max_unsorted_num, fill_value=-2)[0]
+    identity = jnp.arange(roots.shape[1])
+    _, permutations = lax.scan(sort_body2, identity, resort_i)
+    permutations = jnp.concatenate((identity[None, :], permutations), axis=0)
+    # A boundary after row i first affects row i+1; the prefix uses identity.
+    boundary_count = jnp.concatenate(
+        (jnp.zeros(1, dtype=jnp.int64), jnp.cumsum(boundary, dtype=jnp.int64))
+    )
+    indices_update2 = jnp.take_along_axis(
+        indices_update, permutations[boundary_count], axis=1
+    )
 
     roots = roots[jnp.arange(roots.shape[0])[:, None], indices_update2]
     parity = parity[jnp.arange(parity.shape[0])[:, None], indices_update2]

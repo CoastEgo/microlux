@@ -1,5 +1,5 @@
 import time
-from itertools import count
+from itertools import count, permutations
 
 import jax
 from jax import lax, numpy as jnp, random
@@ -8,16 +8,23 @@ from jax import lax, numpy as jnp, random
 jax.config.update("jax_enable_x64", True)
 
 
-def find_nearest(array1, parity1, array2, parity2):
-    # linear sum assignment, the theoritical complexity is O(n^3) but our relization turns out to be much fast
-    # for small cost matrix. adopted from https://github.com/google/jax/issues/10403 and I make it jit-able
-    cost = (
-        jnp.abs(array2 - array1[:, None]) + jnp.abs(parity2 - parity1[:, None]) * 5
-    )  # 系数可以指定防止出现错误，系数越大鲁棒性越好，但是速度会变慢些
-    cost = jnp.where(jnp.isnan(cost), 100, cost)
-    row_ind, col_idx = solve(cost)
+# Although enumeration is O(n * n!) rather than O(n**3), the fixed five-slot
+# problem has only 120 permutations. In our JAX/CPU benchmarks, vectorized
+# enumeration was faster than the augmenting-path solver's data-dependent loops.
+# Lexicographic order makes exact ties, including missing-image slots, deterministic.
+_IMAGE_PERMUTATIONS = tuple(permutations(range(5)))
 
-    return col_idx
+
+def find_nearest(array1, parity1, array2, parity2):
+    """Return a minimum-cost permutation of the five binary-lens image slots."""
+    cost = jnp.abs(array2 - array1[:, None]) + jnp.abs(parity2 - parity1[:, None]) * 5
+    cost = jnp.where(jnp.isnan(cost), 100, cost)
+    # Row constants do not change the exact assignment objective. Remove them
+    # before summing so dummy costs of 100 do not hide tiny physical cost gaps.
+    cost = cost - jnp.min(cost, axis=1, keepdims=True)
+    perms = jnp.asarray(_IMAGE_PERMUTATIONS)
+    totals = jnp.sum(cost[jnp.arange(5)[None, :], perms], axis=1)
+    return perms[jnp.argmin(totals)]
 
 
 @jax.jit

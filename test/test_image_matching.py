@@ -1,0 +1,94 @@
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from microlux.linear_sum_assignment import find_nearest
+from microlux.solution import get_sorted_roots
+from scipy.optimize import linear_sum_assignment
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("old_count,new_count", [(3, 3), (3, 5), (5, 3), (5, 5)])
+def test_image_matching_minimizes_total_cost(old_count, new_count):
+    rng = np.random.default_rng(42)
+    old = rng.normal(size=(32, 5)) + 1j * rng.normal(size=(32, 5))
+    new = rng.normal(size=(32, 5)) + 1j * rng.normal(size=(32, 5))
+    old_parity = np.full((32, 5), np.nan)
+    new_parity = np.full((32, 5), np.nan)
+    for roots, parity, count in (
+        (old, old_parity, old_count),
+        (new, new_parity, new_count),
+    ):
+        roots[:, count:] = np.nan
+        parity[:, :count] = [1] * ((count - 1) // 2) + [-1] * ((count + 1) // 2)
+        # Put missing images in arbitrary slots, including before real images.
+        for i in range(len(roots)):
+            order = rng.permutation(5)
+            roots[i] = roots[i, order]
+            parity[i] = parity[i, order]
+
+    result = np.asarray(
+        jax.jit(jax.vmap(find_nearest))(old, old_parity, new, new_parity)
+    )
+    cost = np.abs(new[:, None, :] - old[:, :, None]) + 5 * np.abs(
+        new_parity[:, None, :] - old_parity[:, :, None]
+    )
+    cost = np.where(np.isnan(cost), 100, cost)
+    for matrix, columns in zip(cost, result):
+        rows, expected = linear_sum_assignment(matrix)
+        np.testing.assert_array_equal(np.sort(columns), np.arange(5))
+        # Dummy-image ties can change labels without changing the optimum.
+        np.testing.assert_allclose(
+            matrix[np.arange(5), columns].sum(),
+            matrix[rows, expected].sum(),
+            rtol=0,
+            atol=1e-12,
+        )
+
+
+@pytest.mark.fast
+def test_image_matching_resolves_small_gap_with_nan_padding():
+    # The swap saves 2**-49 in physical-image cost. Adding the two dummy costs
+    # of 100 before comparing permutations rounds that gap away in float64.
+    old = jnp.array([10, 0, 2**-50, jnp.nan, jnp.nan], dtype=complex)
+    new = jnp.array([10.01, 1, -1, jnp.nan, jnp.nan], dtype=complex)
+    parity = jnp.array([1, -1, -1, jnp.nan, jnp.nan])
+    columns = np.asarray(jax.jit(find_nearest)(old, parity, new, parity))
+    np.testing.assert_array_equal(columns[:3], [0, 2, 1])
+    np.testing.assert_array_equal(np.sort(columns), np.arange(5))
+
+
+@pytest.mark.fast
+def test_image_sorting_composes_multiple_boundaries():
+    roots = np.tile(np.array([20, 30, 0, 4, 10], dtype=complex), (12, 1))
+    phase = np.exp(1j * np.arange(1, 4) * np.pi / 4)
+    # Three inserted points resolve each half-turn of a pair of negative images.
+    # The two swaps share a column, so their composition order matters.
+    roots[1:4, 2] = 2 - 2 * phase
+    roots[1:4, 3] = 2 + 2 * phase
+    roots[6:9, 3] = 7 - 3 * phase
+    roots[6:9, 4] = 7 + 3 * phase
+    parity = np.tile([1.0, 1.0, -1.0, -1.0, -1.0], (12, 1))
+    roots[-1] = np.nan
+    parity[-1] = np.nan
+    flags = np.ones((12, 1), dtype=bool)
+    flags[1:4] = False
+    flags[6:9] = False
+
+    columns, sorted_flags = get_sorted_roots(roots, parity, flags, 8)
+    expected = np.tile(np.arange(5), (11, 1))
+    expected[4:9] = [0, 1, 3, 2, 4]
+    expected[9:] = [0, 1, 4, 2, 3]
+    # The trailing padding row has no physical image labels.
+    np.testing.assert_array_equal(columns[:-1], expected)
+    np.testing.assert_array_equal(sorted_flags, np.ones_like(flags))
+
+
+@pytest.mark.fast
+def test_image_sorting_without_new_points():
+    roots = jnp.tile(jnp.array([0, 2, 4, jnp.nan, jnp.nan], dtype=complex), (3, 1))
+    parity = jnp.tile(jnp.array([1, -1, -1, jnp.nan, jnp.nan]), (3, 1))
+    flags = jnp.ones((3, 1), dtype=bool)
+    columns, sorted_flags = get_sorted_roots(roots, parity, flags, 3)
+    np.testing.assert_array_equal(columns[:, :3], np.tile(np.arange(3), (3, 1)))
+    np.testing.assert_array_equal(sorted_flags, flags)
