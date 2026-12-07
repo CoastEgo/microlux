@@ -105,7 +105,7 @@ def error_critial(pos_idx, neg_idx, i, create, parity, deXProde2X, z, de_z):
     )  # critial 附近的抛物线近似'''
 
 
-def error_sum(Roots_State, rho, q, s, mask=None):
+def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):
     Is_create = Roots_State.Is_create
     z = Roots_State.roots
     parity = Roots_State.parity
@@ -113,7 +113,9 @@ def error_sum(Roots_State, rho, q, s, mask=None):
     if mask is None:
         mask = ~jnp.isnan(z)
     caustic_crossing = (Is_create[3, :] != 0).any()
-    deXProde2X, de_z, de_deXPro_de2X = basic_partial(z, theta, rho, q, s)
+    if partials is None:
+        partials = basic_partial(z, theta, rho, q, s)
+    deXProde2X, de_z, de_deXPro_de2X = partials
     deXProde2X = jnp.where(mask, deXProde2X, 0.0)
     de_z = jnp.where(mask, de_z, 0.0)
     de_deXPro_de2X = jnp.where(mask, de_deXPro_de2X, 0.0)

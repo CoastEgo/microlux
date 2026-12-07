@@ -4,7 +4,13 @@ import jax
 import jax.numpy as jnp
 from jax import lax
 
-from .basic_function import get_parity, get_parity_error, get_poly_coff, verify
+from .basic_function import (
+    basic_partial,
+    get_parity,
+    get_parity_error,
+    get_poly_coff,
+    verify,
+)
 from .linear_sum_assignment import find_nearest
 from .polynomial_solver import get_roots
 from .utils import (
@@ -20,12 +26,13 @@ from .utils import (
 jax.config.update("jax_enable_x64", True)
 
 
-def add_points(add_idx, add_zeta, add_theta, roots_State, s, m1, m2):
+def add_points(add_idx, add_zeta, add_theta, roots_State, node_partials, rho, s, q):
     """
     add the new points in the adaptive sampling scheme
 
     """
     sample_n, theta, roots, parity, ghost_roots_dis, sort_flag, Is_create = roots_State
+    m1, m2 = 1 / (1 + q), q / (1 + q)
     add_coff = get_poly_coff(add_zeta, s, m2)
     (
         add_roots,
@@ -57,6 +64,11 @@ def add_points(add_idx, add_zeta, add_theta, roots_State, s, m1, m2):
         insert_fun, original_list, add_list
     )
 
+    # Compute only after failed new points have been deleted/compacted. Reuse
+    # the roots' insertion map so old and new partials stay node-aligned.
+    new_partials = basic_partial(add_roots, add_theta, rho, q, s)
+    node_partials = jax.tree.map(insert_fun, node_partials, new_partials)
+
     buried_error = get_buried_error(ghost_roots_dis, sample_n)
 
     # reorder the whole roots and parity
@@ -69,11 +81,16 @@ def add_points(add_idx, add_zeta, add_theta, roots_State, s, m1, m2):
         jnp.arange(unsorted_parity.shape[0])[:, None], indices_update
     ]
 
+    # The image columns can change even for old nodes during matching.
+    node_partials = jax.tree.map(
+        lambda x: x[jnp.arange(x.shape[0])[:, None], indices_update], node_partials
+    )
     Is_create = find_create_points(roots, parity, sample_n)
     return (
         Iterative_State(
             sample_n, theta, roots, parity, ghost_roots_dis, sort_flag, Is_create
         ),
+        node_partials,
         buried_error,
         outloop,
     )
