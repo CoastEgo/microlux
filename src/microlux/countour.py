@@ -23,6 +23,7 @@ from .solution import (
 from .utils import (
     Error_State,
     Iterative_State,
+    MagnificationInfo,
     warn_length_not_enough,
 )
 
@@ -151,7 +152,7 @@ def _final_magnification_jvp(capacities, primals, tangents):
 @partial(jax.jit, static_argnames=["default_strategy"])
 def contour_integral(
     trajectory_l, tol, retol, rho, s, q, default_strategy=(60, 80, 150)
-) -> Tuple[jnp.ndarray, Tuple]:
+) -> Tuple[jnp.ndarray, MagnificationInfo]:
     """
     Perform adaptive contour integration with pre-define shaped array.
     This function is used to reduce the memory usage and improve the performance of the contour integration. The reason is that the optimal fixed array length
@@ -177,10 +178,10 @@ def contour_integral(
     For other parameters: please see at [`microlux.binary_mag`][]
 
     Returns:
-        result: A tuple `(magnification, info)`, where
-            `info = (trajectory_l, rho, s, q, roots_state, error_state)`.
+        result: A tuple `(magnification, info)`, where `info` is a
+            [`MagnificationInfo`][microlux.MagnificationInfo] for one epoch.
 
-    If the contour capacity is exhausted, `error_state.exceed_flag` is True and the requested
+    If the contour capacity is exhausted, `info.error_state.exceed_flag` is True and the requested
     tolerance may be unmet. Increase `default_strategy` and recompute to allow further refinement.
     """
 
@@ -256,8 +257,8 @@ def contour_integral(
         tuple(accumulate(default_strategy)),
     )
     mag_state = mag_state._replace(mag=mag[None])
-    # Keep the public information tuple independent of the private cache.
-    info = (trajectory_l, rho, s, q, roots_state, mag_state)
+    # Keep the public diagnostics independent of the private cache.
+    info = MagnificationInfo(trajectory_l, rho, s, q, roots_state, mag_state)
     return mag_state.mag[0], info
 
 

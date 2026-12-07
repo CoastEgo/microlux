@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import VBMicrolensing
 from matplotlib import gridspec
-from microlux import binary_mag, contour_integral
+from microlux import binary_mag, contour_integral, MagnificationInfo
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from scipy.optimize import approx_fprime
 from test_util import VBM_light_curve
@@ -47,10 +47,10 @@ def test_gradient_uses_selected_contour(strategy, exceeded):
         x, y, rho, s, q = params
         mag, info = contour_integral(x + 1j * y, 1e-3, 1e-3, rho, s, q, strategy)
         return mag, (
-            info[-2].sample_num,
-            info[-1].exceed_flag,
-            info[-1].mag[0],
-            info[-2].theta,
+            info.roots_state.sample_num,
+            info.error_state.exceed_flag,
+            info.error_state.mag[0],
+            info.roots_state.theta,
         )
 
     (mag, (count, flag, info_mag, theta)), reverse = jax.value_and_grad(
@@ -89,10 +89,7 @@ def test_gradient_uses_selected_contour(strategy, exceeded):
 
 
 @pytest.mark.fast
-@pytest.mark.parametrize(
-    "differentiate", [jax.jacfwd, jax.jacrev], ids=["forward", "reverse"]
-)
-def test_gradients_near_caustic_without_crossing(differentiate):
+def test_gradients_near_caustic_without_crossing():
     # These source boundaries have no image creation/destruction. Gating e4 on
     # crossing nevertheless left t0 and alpha derivatives with the wrong sign.
     params = np.array([8280.0, 0.1, 40.0, 0.01, 0.2, 0.9, 60.0])
@@ -100,15 +97,7 @@ def test_gradients_near_caustic_without_crossing(differentiate):
 
     def evaluate(p):
         mag, info = binary_mag(*p, times, tol=1e-3, retol=1e-3, return_info=True)
-        mesh, error = info[-2:]
-        return mag, (mag, mesh.sample_num, mesh.Is_create, error.exceed_flag)
-
-    gradient, (mag, count, creates, exceeded) = jax.jit(
-        differentiate(evaluate, has_aux=True)
-    )(jnp.asarray(params))
-    assert np.all(np.asarray(count) > 0)  # Actually exercise contour integration.
-    assert not np.asarray(creates)[:, 3, :].any()
-    assert not np.asarray(exceeded).any()
+        return mag, (mag, info)
 
     vbm = VBMicrolensing.VBMicrolensing()
     vbm.Tol, vbm.RelTol = 1e-10, 1e-12
@@ -137,9 +126,26 @@ def test_gradients_near_caustic_without_crossing(differentiate):
                 (reference(params + delta) - reference(params - delta)) / (2 * step)
             )
         references.append(np.column_stack(columns))
+    assert np.isfinite(references).all()
     np.testing.assert_allclose(references[0], references[1], rtol=1e-4, atol=1e-7)
-    np.testing.assert_allclose(mag, reference(params), rtol=1e-3, atol=1e-3)
-    np.testing.assert_allclose(gradient, references[1], rtol=2e-2, atol=2e-4)
+    reference_mag = reference(params)
+    assert np.isfinite(reference_mag).all()
+
+    # Both AD modes share the same independent finite-difference reference.
+    for differentiate in (jax.jacfwd, jax.jacrev):
+        gradient, (mag, info) = jax.jit(differentiate(evaluate, has_aux=True))(
+            jnp.asarray(params)
+        )
+        assert isinstance(info, MagnificationInfo)
+        assert np.isfinite(mag).all() and np.isfinite(gradient).all()
+        count = info.roots_state.sample_num
+        creates = info.roots_state.Is_create
+        exceeded = info.error_state.exceed_flag
+        assert np.all(np.asarray(count) > 0)  # Exercise contour integration.
+        assert not np.asarray(creates)[:, 3, :].any()
+        assert not np.asarray(exceeded).any()
+        np.testing.assert_allclose(mag, reference_mag, rtol=1e-3, atol=1e-3)
+        np.testing.assert_allclose(gradient, references[1], rtol=2e-2, atol=2e-4)
 
 
 def grad_test(t_0, u_0, t_E, rho, q, s, alpha_deg, times, retol, tol):

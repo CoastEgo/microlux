@@ -33,9 +33,9 @@ def time_test(t_0, u_0, t_E, rho, q, s, alpha_deg, times, retol, tol):
     delta = np.abs(np.array(uniform_mag) - VBBL_mag) / VBBL_mag
     print("max error is", np.max(delta))
     print("indice of max error is", np.argmax(delta))
-    # print('sample number is',info[-2].sample_num[np.argmax(delta)])
-    # print('out loop number is',info[-1].outloop[np.argmax(delta)])
-    # print('the array not enough is',info[-1].exceed_flag[np.argmax(delta)])
+    # print('sample number is',info.roots_state.sample_num[np.argmax(delta)])
+    # print('out loop number is',info.error_state.outloop[np.argmax(delta)])
+    # print('the array not enough is',info.error_state.exceed_flag[np.argmax(delta)])
 
 
 if __name__ == "__main__":

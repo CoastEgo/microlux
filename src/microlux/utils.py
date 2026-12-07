@@ -55,6 +55,45 @@ class Error_State(NamedTuple):
     exceed_flag: bool = False
 
 
+class MagnificationInfo(NamedTuple):
+    """Diagnostics returned alongside magnification.
+
+    `contour_integral` returns diagnostics for one epoch. `binary_mag` and
+    `extended_light_curve` stack all scalar and array values, including nested
+    state values, along a leading epoch axis. For a light curve with `N` epochs,
+    `info.roots_state.sample_num` and `info.error_state.exceed_flag` have shape
+    `(N,)`.
+    Use the separately returned magnification for the light curve:
+    `error_state.mag` contains a placeholder for point-source epochs and the
+    outermost uniform-source result for limb-darkened epochs.
+
+    Attributes:
+        trajectory_l (jax.Array): Complex source position in the internal
+            low-mass lens frame. For input `q > 1`, this is the exchanged frame
+            described in [`microlux.extended_light_curve`][].
+        rho (jax.Array): Source radius in Einstein-radius units.
+        s (jax.Array): Binary lens separation in Einstein-radius units.
+        q (jax.Array): Internal mass ratio. `binary_mag` and
+            `extended_light_curve` map input ratios greater than one to `1/q`;
+            `contour_integral` requires `0 < q <= 1` and returns the supplied ratio.
+        roots_state (Iterative_State): Contour mesh and image roots in the
+            internal low-mass frame. Point-source epochs contain placeholders
+            with `sample_num == 0`. Limb-darkened epochs retain the outermost
+            radius's mesh.
+        error_state (Error_State): Contour integration diagnostics. With limb
+            darkening, these describe the outermost radius except
+            `exceed_flag`, which is true if any annulus exceeds capacity.
+            This flag does not estimate annulus discretization error.
+    """
+
+    trajectory_l: jax.Array
+    rho: jax.Array
+    s: jax.Array
+    q: jax.Array
+    roots_state: Iterative_State
+    error_state: Error_State
+
+
 def get_default_state(total_length: int) -> tuple[Iterative_State, Error_State]:
     """
     used to get the default state of Iterative_State and Error_State. This acts as the placeholder for point source approximation when user wants to return the state in light curve.

@@ -51,7 +51,7 @@ def contour_plot(t_0, b, t_E, rho, q, s, alphadeg, times, retol=1e-3, tol=1e-3):
         tol=tol,
         return_info=True,
     )
-    theta = info[-2].theta[0]
+    theta = info.roots_state.theta[0]
 
     trajectory_c = (times - t_0) / t_E * np.exp(1j * alpha) + 1j * b * np.exp(
         1j * alpha
@@ -65,7 +65,7 @@ def contour_plot(t_0, b, t_E, rho, q, s, alphadeg, times, retol=1e-3, tol=1e-3):
     plt.scatter(x, y, s=0.5)
     plt.axis("equal")
 
-    roots_l = info[-2].roots
+    roots_l = info.roots_state.roots
     roots_c = to_centroid(s, q, roots_l)
     plt.scatter(roots_c.real, roots_c.imag, s=0.5)
     plt.savefig("picture/image_contours2.png")

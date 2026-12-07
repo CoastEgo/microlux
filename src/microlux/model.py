@@ -18,6 +18,7 @@ from .solution import get_poly_coff
 from .trajectory import TrajectoryModel, TrajectoryParameters
 from .utils import (
     get_default_state,
+    MagnificationInfo,
 )
 
 
@@ -145,20 +146,16 @@ def binary_mag(
         tol: The tolerance for the adaptive contour integration. Defaults to 1e-2.
         retol: The relative tolerance for the adaptive contour integration. Defaults to 0.001.
         default_strategy: The default strategy for the contour integration. Defaults to (30, 30, 60, 120, 240). more details can be found in the [`microlux.contour_integral`][].
-        return_info: Whether to return additional information about the computation. Defaults to False. when set to True, the function will return a tuple containing (magnification, info), where info is a tuple containing additional information about the computation used for debugging.
+        return_info (bool): Whether to return diagnostics alongside magnification.
+            Defaults to False. When True, returns `(magnification, info)`, where
+            `info` is a [`MagnificationInfo`][microlux.MagnificationInfo].
         limb_darkening_coeff: The limb darkening coefficient for the source star. Defaults to None for a uniformly bright source. Currently only supports linear limb darkening.
 
     Returns:
         magnification: The magnification of the source at the given times.
-        info: Additional information about the computation used for debugging if return_info is True.
-            The structure is `(trajectory_l, rho, s, q, roots_state, error_state)`, with an epoch axis on the arrays.
-            `trajectory_l` and roots use the internal low-mass frame. For input
-            `q > 1`, this is the exchanged frame and the returned `q` is `1/q`.
-            Point-source epochs contain placeholder
-            contour states; use the returned `magnification` array for the light curve.
-            With limb darkening, states describe the outermost radius except
-            `error_state.exceed_flag`, which is true if any annulus exceeds capacity.
-            See [`microlux.utils.Iterative_State`][] and [`microlux.utils.Error_State`][] for state fields.
+        info (MagnificationInfo): Diagnostics returned when `return_info=True`,
+            with a leading epoch axis on all leaf values. See
+            [`microlux.MagnificationInfo`][] for fields and diagnostic semantics.
     """
     # Here the parameterization is consistent with Mulensmodel and VBBinaryLensing
     ### initialize parameters
@@ -256,11 +253,9 @@ def extended_light_curve(
 
     Returns:
         magnification: The magnification of the source at the given trajectory points.
-        info: Additional information about the computation used for debugging if return_info is True.
-            See [`microlux.binary_mag`][] for the layout and point-source placeholders. For epochs using
-            contour integration with limb darkening, the states are from the outermost
-            source radius except `error_state.exceed_flag`, which reports capacity
-            exhaustion in any annulus. This flag does not estimate annulus discretization error.
+        info (MagnificationInfo): Diagnostics returned when `return_info=True`,
+            with a leading epoch axis on all leaf values. See
+            [`microlux.MagnificationInfo`][] for fields and diagnostic semantics.
     """
 
     s = jnp.broadcast_to(jnp.asarray(s), trajectory.shape)
@@ -306,8 +301,10 @@ def extended_light_curve(
             total_mag = jnp.sum(mag_annuli * surface_brightness)
             # Keep the outer mesh diagnostics, but report failure in any annulus.
             info_last = jax.tree.map(lambda x: x[-1], info)
-            info_last = info_last[:-1] + (
-                info_last[-1]._replace(exceed_flag=jnp.any(info[-1].exceed_flag)),
+            info_last = info_last._replace(
+                error_state=info_last.error_state._replace(
+                    exceed_flag=jnp.any(info.error_state.exceed_flag)
+                )
             )
             return total_mag, info_last
 
@@ -327,7 +324,7 @@ def extended_light_curve(
 
             def point_source_result(geometry):
                 position, separation = geometry
-                info = (
+                info = MagnificationInfo(
                     position,
                     rho,
                     separation,

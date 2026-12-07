@@ -4,6 +4,7 @@ all = [
     "extended_light_curve",
     "contour_integral",
     "binary_mag",
+    "MagnificationInfo",
     "Iterative_State",
     "Error_State",
     "to_lowmass",
@@ -41,4 +42,5 @@ from .trajectory import (
 from .utils import (
     Error_State as Error_State,
     Iterative_State as Iterative_State,
+    MagnificationInfo as MagnificationInfo,
 )

@@ -2,7 +2,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from microlux import contour_integral, solution
+from microlux import contour_integral, MagnificationInfo, solution
 from microlux.basic_function import basic_partial, get_zeta_l
 from microlux.countour import (
     _expand_contour_state,
@@ -51,9 +51,10 @@ def test_node_cache_follows_growth_and_capacity_rollback():
 
     # The public result rolls back as a whole and never exposes the cache.
     mag, info = contour_integral(zeta, 1e-3, 1e-3, rho, s, q, (30,))
+    assert isinstance(info, MagnificationInfo)
     assert len(info) == 6
-    assert bool(info[-1].exceed_flag)
-    np.testing.assert_array_equal(info[-2].roots, initial.roots.roots)
+    assert bool(info.error_state.exceed_flag)
+    np.testing.assert_array_equal(info.roots_state.roots, initial.roots.roots)
     np.testing.assert_allclose(mag, initial.error.mag[0], rtol=1e-12)
 
 
