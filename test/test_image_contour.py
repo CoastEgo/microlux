@@ -50,7 +50,6 @@ def contour_plot(t_0, b, t_E, rho, q, s, alphadeg, times, retol=1e-3, tol=1e-3):
         retol=retol,
         tol=tol,
         return_info=True,
-        analytic=False,
     )
     theta = info[-2].theta[0]
 

@@ -12,7 +12,7 @@ from test_util import VBM_light_curve
 
 
 @pytest.mark.fast
-def test_analytic_contour_source_curvature():
+def test_contour_source_curvature():
     def magnification(x):
         # Loose tolerances keep the contour mesh fixed across the difference step.
         mag, _ = contour_integral(
@@ -23,7 +23,6 @@ def test_analytic_contour_source_curvature():
             s=0.9,
             q=0.2,
             default_strategy=(60,),
-            analytic=True,
         )
         return jnp.stack((mag, jnp.log(mag)))
 
@@ -32,34 +31,61 @@ def test_analytic_contour_source_curvature():
     first = jax.jit(jax.jacfwd(magnification))
     second = jax.jit(jax.jacfwd(jax.jacfwd(magnification)))
     expected = (first(x + step) - first(x - step)) / (2 * step)
-    np.testing.assert_allclose(second(x), expected, rtol=1e-5)
+    actual = second(x)
+    assert np.isfinite(actual).all() and np.isfinite(expected).all()
+    np.testing.assert_allclose(actual, expected, rtol=1e-5)
 
 
 @pytest.mark.fast
 @pytest.mark.parametrize("strategy, exceeded", [((30, 30, 60), False), ((30,), True)])
-def test_analytic_gradient_uses_selected_contour(strategy, exceeded):
+def test_gradient_uses_selected_contour(strategy, exceeded):
     # A source crossing a caustic needs the second layer at this tolerance.
     params = jnp.array([0.7145553, 0.2613920, 0.01, 0.9, 0.2])
 
-    def evaluate(params, analytic):
+    @jax.jit
+    def evaluate(params):
         x, y, rho, s, q = params
-        mag, info = contour_integral(
-            x + 1j * y, 1e-3, 1e-3, rho, s, q, strategy, analytic
+        mag, info = contour_integral(x + 1j * y, 1e-3, 1e-3, rho, s, q, strategy)
+        return mag, (
+            info[-2].sample_num,
+            info[-1].exceed_flag,
+            info[-1].mag[0],
+            info[-2].theta,
         )
-        return mag, (info[-2].sample_num, info[-1].exceed_flag, info[-1].mag[0])
 
-    (mag, (count, flag, info_mag)), gradient = jax.value_and_grad(
+    (mag, (count, flag, info_mag, theta)), reverse = jax.value_and_grad(
         evaluate, has_aux=True
-    )(params, True)
-    expected, (raw_count, raw_flag, raw_mag) = jax.jacfwd(evaluate, has_aux=True)(
-        params, False
-    )
-    assert bool(flag) == bool(raw_flag) == exceeded
-    assert count == raw_count
+    )(params)
+    forward, _ = jax.jacfwd(evaluate, has_aux=True)(params)
+    assert np.isfinite(mag) and np.isfinite(info_mag)
+    assert np.isfinite(forward).all() and np.isfinite(reverse).all()
+    assert bool(flag) == exceeded
     if not exceeded:
         assert strategy[0] < count < sum(strategy[:2]) - 2
-    np.testing.assert_allclose([mag, info_mag], raw_mag, rtol=1e-12)
-    np.testing.assert_allclose(gradient, expected, rtol=1e-7, atol=1e-7)
+    else:
+        assert count == strategy[0] - 3
+    np.testing.assert_allclose(mag, info_mag, rtol=1e-12)
+    np.testing.assert_allclose(forward, reverse, rtol=1e-7, atol=1e-7)
+
+    # Differentiate actual magnification values independently of the custom JVP.
+    # Confirm that both difference steps retain the selected mesh, including
+    # the coarse mesh returned after a capacity rollback.
+    references = []
+    for step in (2.5e-7, 1.25e-7):
+        columns = []
+        for delta in np.eye(len(params)) * step:
+            values = []
+            for shifted in (params + delta, params - delta):
+                value, (shift_count, shift_flag, _, shift_theta) = evaluate(shifted)
+                assert shift_count == count
+                assert bool(shift_flag) == exceeded
+                np.testing.assert_array_equal(shift_theta, theta)
+                values.append(float(value))
+            columns.append((values[0] - values[1]) / (2 * step))
+        references.append(np.asarray(columns))
+    assert np.isfinite(references).all()
+    np.testing.assert_allclose(references[0], references[1], rtol=1e-4, atol=1e-5)
+    np.testing.assert_allclose(reverse, references[1], rtol=1e-4, atol=1e-5)
 
 
 @pytest.mark.fast

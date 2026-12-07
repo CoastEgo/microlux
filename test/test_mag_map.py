@@ -97,7 +97,6 @@ if __name__ == "__main__":
             times_jax,
             tol=1e-3,
             retol=1e-3,
-            analytic=False,
             return_info=True,
             default_strategy=(30, 30, 60, 120, 240, 480),
         )

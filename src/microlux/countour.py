@@ -119,7 +119,7 @@ def _magnification_on_mesh(geometry, roots_state, capacity):
     )
     mag = 1 / 2 * jnp.sum(jnp.where(mask_diff, mag_ndarray, 0.0).sum(axis=1))
 
-    # Recompute partials here: the adaptive cache may have stopped gradients,
+    # Recompute partials here: the adaptive cache has stopped gradients,
     # whereas this replay must retain the physical parameters' dependence.
     _, magc, parab = error_sum(mesh, rho, q, s, mask)
     return ((mag + magc + parab) / (jnp.pi * rho**2))[0]
@@ -148,9 +148,9 @@ def _final_magnification_jvp(capacities, primals, tangents):
     return _final_magnification(*primals, capacities), jnp.vdot(partials, tangents[0])
 
 
-@partial(jax.jit, static_argnames=["default_strategy", "analytic"])
+@partial(jax.jit, static_argnames=["default_strategy"])
 def contour_integral(
-    trajectory_l, tol, retol, rho, s, q, default_strategy=(60, 80, 150), analytic=True
+    trajectory_l, tol, retol, rho, s, q, default_strategy=(60, 80, 150)
 ) -> Tuple[jnp.ndarray, Tuple]:
     """
     Perform adaptive contour integration with pre-define shaped array.
@@ -158,6 +158,10 @@ def contour_integral(
     is hard to determine before the code runs which the basic requirement for JIT compilation. If the array length is too small, the adaptive contour integration will stop
     early and the error will be larger than the tolerance. If the array length is too large, it will cause the waste of memory and time. This waste is linear with the array length.
     So we use this pre-define shaped array to solve this problem.
+
+    Derivatives use implicit image-root differentiation on the final selected
+    contour mesh, supporting forward- and reverse-mode autodiff. Adaptive mesh
+    selection is not differentiated.
 
     Args:
         trajectory_l: Source position in the low-mass lens coordinate system.
@@ -169,9 +173,6 @@ def contour_integral(
             `(trajectory_l, q) -> (s - trajectory_l, 1/q)`.
         default_strategy: The default strategy for the contour integration. The array length will be added gradually according to this strategy.
             For example, if the default_strategy is (60, 80, 150), the array length in each layer will be 60, 140, 290, respectively.
-        analytic: Use implicit root derivatives on the final sampling mesh to support
-            forward- and reverse-mode differentiation. Defaults to True.
-            If False, differentiate through the adaptive iterations in forward mode.
 
     For other parameters: please see at [`microlux.binary_mag`][]
 
@@ -208,9 +209,7 @@ def contour_integral(
         Max_array_length += add_length
         return resultnew, resultlast, Max_array_length
 
-    init_args = (rho, s, q, trajectory_l, tol, retol)
-    if analytic:
-        init_args = lax.stop_gradient(init_args)
+    init_args = lax.stop_gradient((rho, s, q, trajectory_l, tol, retol))
     carry = contour_init(
         *init_args, inite=default_strategy[0] - 3, n_ite=default_strategy[0]
     )
@@ -246,20 +245,17 @@ def contour_integral(
         condition, lambda x: x[0], update_result_fun, (result, resultlast)
     )
     roots_state, mag_state = result.roots, result.error
-    if analytic:
-        geometry = jnp.stack(
-            jnp.broadcast_arrays(
-                jnp.real(trajectory_l), jnp.imag(trajectory_l), rho, s, q
-            )
-        ).astype(mag_state.mag.dtype)
-        mag = _final_magnification(
-            geometry,
-            roots_state,
-            mag_state.mag[0],
-            Max_array_length,
-            tuple(accumulate(default_strategy)),
-        )
-        mag_state = mag_state._replace(mag=mag[None])
+    geometry = jnp.stack(
+        jnp.broadcast_arrays(jnp.real(trajectory_l), jnp.imag(trajectory_l), rho, s, q)
+    ).astype(mag_state.mag.dtype)
+    mag = _final_magnification(
+        geometry,
+        roots_state,
+        mag_state.mag[0],
+        Max_array_length,
+        tuple(accumulate(default_strategy)),
+    )
+    mag_state = mag_state._replace(mag=mag[None])
     # Keep the public information tuple independent of the private cache.
     info = (trajectory_l, rho, s, q, roots_state, mag_state)
     return mag_state.mag[0], info

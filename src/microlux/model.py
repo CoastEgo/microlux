@@ -95,7 +95,6 @@ def point_light_curve(trajectory, s, q, rho, tol, return_num: bool = False):
     jax.jit,
     static_argnames=[
         "default_strategy",
-        "analytic",
         "return_info",
         "limb_darkening_coeff",
     ],
@@ -112,7 +111,7 @@ def binary_mag(
     tol=1e-2,
     retol=0.001,
     default_strategy: Tuple[int] = (30, 30, 60, 120, 240),
-    analytic: bool = True,
+    *,
     return_info: bool = False,
     limb_darkening_coeff: float | None = None,
 ):
@@ -120,6 +119,10 @@ def binary_mag(
     """
     Compute the light curve of a binary lens system with finite source effects.
     This function will dynamically choose full contour integration or point source approximation based on the point-source validity checks.
+
+    Magnification supports forward- and reverse-mode autodiff. Its value and
+    gradient accuracy depend on the integration tolerances and contour capacity.
+    See [`microlux.contour_integral`][] for finite-source derivative behavior.
 
     !!! note
         The coordinate system is consistent with the MulensModel(Center of mass).
@@ -142,8 +145,6 @@ def binary_mag(
         tol: The tolerance for the adaptive contour integration. Defaults to 1e-2.
         retol: The relative tolerance for the adaptive contour integration. Defaults to 0.001.
         default_strategy: The default strategy for the contour integration. Defaults to (30, 30, 60, 120, 240). more details can be found in the [`microlux.contour_integral`][].
-        analytic: Use implicit root derivatives on the final contour mesh to support forward- and reverse-mode differentiation. Defaults to True.
-            If False, differentiate through the adaptive iterations in forward mode.
         return_info: Whether to return additional information about the computation. Defaults to False. when set to True, the function will return a tuple containing (magnification, info), where info is a tuple containing additional information about the computation used for debugging.
         limb_darkening_coeff: The limb darkening coefficient for the source star. Defaults to None for a uniformly bright source. Currently only supports linear limb darkening.
 
@@ -187,7 +188,6 @@ def binary_mag(
         tol,
         retol,
         default_strategy=default_strategy,
-        analytic=analytic,
         return_info=return_info,
         limb_darkening=limb_darkening_instance,
     )
@@ -198,7 +198,6 @@ def binary_mag(
     jax.jit,
     static_argnames=[
         "default_strategy",
-        "analytic",
         "return_info",
         "limb_darkening",
         "n_annuli",
@@ -212,13 +211,16 @@ def extended_light_curve(
     tol=1e-2,
     retol=0.001,
     default_strategy: Tuple[int] = (30, 30, 60, 120, 240),
-    analytic: bool = True,
+    *,
     return_info: bool = False,
     limb_darkening: AbstractLimbDarkening | None = None,
     n_annuli: int = 10,
 ):
     """
     Compute the light curve of a binary lens system with finite source effects.
+
+    Magnification supports forward- and reverse-mode autodiff. See
+    [`microlux.contour_integral`][] for finite-source derivative behavior.
 
     !!! note
         The trajectory parameter should be in the center-of-mass coordinate system
@@ -294,7 +296,7 @@ def extended_light_curve(
         def mag_limbdarkening(geometry):
             trajectory_l, separation = geometry
             mag_contour_rho_fun = lambda rho: contour_integral(
-                trajectory_l, tol, retol, rho, separation, q, default_strategy, analytic
+                trajectory_l, tol, retol, rho, separation, q, default_strategy
             )
             mag_concentric, info = lax.map(
                 mag_contour_rho_fun, rho_array
@@ -312,7 +314,7 @@ def extended_light_curve(
         mag_contour = mag_limbdarkening
     else:
         mag_contour = lambda geometry: contour_integral(
-            geometry[0], tol, retol, rho, geometry[1], q, default_strategy, analytic
+            geometry[0], tol, retol, rho, geometry[1], q, default_strategy
         )
 
     if return_info:
