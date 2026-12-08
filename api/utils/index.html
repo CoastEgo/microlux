@@ -670,6 +670,123 @@
 
 
 
+<h2 id="microlux.MagnificationInfo" class="doc doc-heading">
+            <code>microlux.MagnificationInfo</code>
+
+
+<a href="#microlux.MagnificationInfo" class="headerlink" title="Permanent link">¤</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="typing.NamedTuple">NamedTuple</span></code></p>
+
+
+        <p>Diagnostics returned alongside magnification.</p>
+<p><code>contour_integral</code> returns diagnostics for one epoch. <code>binary_mag</code> and
+<code>extended_light_curve</code> stack all scalar and array values, including nested
+state values, along a leading epoch axis. For a light curve with <code>N</code> epochs,
+<code>info.roots_state.sample_num</code> and <code>info.error_state.exceed_flag</code> have shape
+<code>(N,)</code>.
+Use the separately returned magnification for the light curve:
+<code>error_state.mag</code> contains a placeholder for point-source epochs and the
+outermost uniform-source result for limb-darkened epochs.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.MagnificationInfo.trajectory_l">trajectory_l</span></code></b>
+              (<code><span title="jax.Array">Array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Complex source position in the internal
+low-mass lens frame. For input <code>q &gt; 1</code>, this is the exchanged frame
+described in <a class="autorefs autorefs-internal" href="../model/#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.MagnificationInfo.rho">rho</span></code></b>
+              (<code><span title="jax.Array">Array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Source radius in Einstein-radius units.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.MagnificationInfo.s">s</span></code></b>
+              (<code><span title="jax.Array">Array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Binary lens separation in Einstein-radius units.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.MagnificationInfo.q">q</span></code></b>
+              (<code><span title="jax.Array">Array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Internal mass ratio. <code>binary_mag</code> and
+<code>extended_light_curve</code> map input ratios greater than one to <code>1/q</code>;
+<code>contour_integral</code> requires <code>0 &lt; q &lt;= 1</code> and returns the supplied ratio.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.MagnificationInfo.roots_state">roots_state</span></code></b>
+              (<code><a class="autorefs autorefs-internal" title="Iterative_State (microlux.utils.Iterative_State)" href="#microlux.Iterative_State">Iterative_State</a></code>)
+          –
+          <div class="doc-md-description">
+            <p>Contour mesh and image roots in the
+internal low-mass frame. Point-source epochs contain placeholders
+with <code>sample_num == 0</code>. Limb-darkened epochs retain the outermost
+radius's mesh.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.MagnificationInfo.error_state">error_state</span></code></b>
+              (<code><a class="autorefs autorefs-internal" title="Error_State (microlux.utils.Error_State)" href="#microlux.Error_State">Error_State</a></code>)
+          –
+          <div class="doc-md-description">
+            <p>Contour integration diagnostics. With limb
+darkening, these describe the outermost radius except
+<code>exceed_flag</code>, which is true if any annulus exceeds capacity.
+This flag does not estimate annulus discretization error.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+  <div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div><hr />
+
+
+<div class="doc doc-object doc-class">
+
+
+
 <h2 id="microlux.Iterative_State" class="doc doc-heading">
             <code>microlux.Iterative_State</code>
 

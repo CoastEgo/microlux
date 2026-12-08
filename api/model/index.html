@@ -751,7 +751,7 @@
 
 
 <h2 id="microlux.binary_mag" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">binary_mag</span><span class="p">(</span><span class="n">t_0</span><span class="p">,</span> <span class="n">u_0</span><span class="p">,</span> <span class="n">t_E</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">alpha_deg</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="n">analytic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening_coeff</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">binary_mag</span><span class="p">(</span><span class="n">t_0</span><span class="p">,</span> <span class="n">u_0</span><span class="p">,</span> <span class="n">t_E</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">alpha_deg</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening_coeff</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#microlux.binary_mag" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -760,6 +760,9 @@
 
         <p>Compute the light curve of a binary lens system with finite source effects.
 This function will dynamically choose full contour integration or point source approximation based on the point-source validity checks.</p>
+<p>Magnification supports forward- and reverse-mode autodiff. Its value and
+gradient accuracy depend on the integration tolerances and contour capacity.
+See <a class="autorefs autorefs-internal" href="#microlux.contour_integral"><code>microlux.contour_integral</code></a> for finite-source derivative behavior.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>The coordinate system is consistent with the MulensModel(Center of mass).</p>
@@ -858,24 +861,15 @@ in <a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><
           </div>
         </li>
         <li class="doc-section-item field-body">
-            <b><code>analytic</code></b>
-              (<code><span title="bool">bool</span></code>, default:
-                  <code>True</code>
-)
-          –
-          <div class="doc-md-description">
-            <p>Use implicit root derivatives on the final contour mesh to support forward- and reverse-mode differentiation. Defaults to True.
-If False, differentiate through the adaptive iterations in forward mode.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
             <b><code>return_info</code></b>
               (<code><span title="bool">bool</span></code>, default:
                   <code>False</code>
 )
           –
           <div class="doc-md-description">
-            <p>Whether to return additional information about the computation. Defaults to False. when set to True, the function will return a tuple containing (magnification, info), where info is a tuple containing additional information about the computation used for debugging.</p>
+            <p>Whether to return diagnostics alongside magnification.
+Defaults to False. When True, returns <code>(magnification, info)</code>, where
+<code>info</code> is a <a class="autorefs autorefs-internal" href="../utils/#microlux.MagnificationInfo"><code>MagnificationInfo</code></a>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -900,17 +894,12 @@ If False, differentiate through the adaptive iterations in forward mode.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
-<b><code>info</code></b>          –
+<b><code>info</code></b> (              <code><a class="autorefs autorefs-internal" title="MagnificationInfo (microlux.utils.MagnificationInfo)" href="../utils/#microlux.MagnificationInfo">MagnificationInfo</a></code>
+)          –
           <div class="doc-md-description">
-            <p>Additional information about the computation used for debugging if return_info is True.
-The structure is <code>(trajectory_l, rho, s, q, roots_state, error_state)</code>, with an epoch axis on the arrays.
-<code>trajectory_l</code> and roots use the internal low-mass frame. For input
-<code>q &gt; 1</code>, this is the exchanged frame and the returned <code>q</code> is <code>1/q</code>.
-Point-source epochs contain placeholder
-contour states; use the returned <code>magnification</code> array for the light curve.
-With limb darkening, states describe the outermost radius except
-<code>error_state.exceed_flag</code>, which is true if any annulus exceeds capacity.
-See <a class="autorefs autorefs-internal" href="../utils/#microlux.Iterative_State"><code>microlux.utils.Iterative_State</code></a> and <a class="autorefs autorefs-internal" href="../utils/#microlux.Error_State"><code>microlux.utils.Error_State</code></a> for state fields.</p>
+            <p>Diagnostics returned when <code>return_info=True</code>,
+with a leading epoch axis on all leaf values. See
+<a class="autorefs autorefs-internal" href="../utils/#microlux.MagnificationInfo"><code>microlux.MagnificationInfo</code></a> for fields and diagnostic semantics.</p>
           </div>
         </li>
     </ul>
@@ -1031,7 +1020,7 @@ one are supported by exchanging mass labels internally; see
 
 
 <h2 id="microlux.extended_light_curve" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_light_curve</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="n">analytic</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="p">:</span> <span class="n">AbstractLimbDarkening</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_light_curve</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="p">:</span> <span class="n">AbstractLimbDarkening</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">)</span></code>
 
 <a href="#microlux.extended_light_curve" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -1039,6 +1028,8 @@ one are supported by exchanging mass labels internally; see
     <div class="doc doc-contents first">
 
         <p>Compute the light curve of a binary lens system with finite source effects.</p>
+<p>Magnification supports forward- and reverse-mode autodiff. See
+<a class="autorefs autorefs-internal" href="#microlux.contour_integral"><code>microlux.contour_integral</code></a> for finite-source derivative behavior.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>The trajectory parameter should be in the center-of-mass coordinate system
@@ -1124,13 +1115,12 @@ for exchanging trajectory parameters, including magnification-center offsets.</p
           </div>
         </li>
         <li class="doc-section-item field-body">
-<b><code>info</code></b>          –
+<b><code>info</code></b> (              <code><a class="autorefs autorefs-internal" title="MagnificationInfo (microlux.utils.MagnificationInfo)" href="../utils/#microlux.MagnificationInfo">MagnificationInfo</a></code>
+)          –
           <div class="doc-md-description">
-            <p>Additional information about the computation used for debugging if return_info is True.
-See <a class="autorefs autorefs-internal" href="#microlux.binary_mag"><code>microlux.binary_mag</code></a> for the layout and point-source placeholders. For epochs using
-contour integration with limb darkening, the states are from the outermost
-source radius except <code>error_state.exceed_flag</code>, which reports capacity
-exhaustion in any annulus. This flag does not estimate annulus discretization error.</p>
+            <p>Diagnostics returned when <code>return_info=True</code>,
+with a leading epoch axis on all leaf values. See
+<a class="autorefs autorefs-internal" href="../utils/#microlux.MagnificationInfo"><code>microlux.MagnificationInfo</code></a> for fields and diagnostic semantics.</p>
           </div>
         </li>
     </ul>
@@ -1147,7 +1137,7 @@ exhaustion in any annulus. This flag does not estimate annulus discretization er
 
 
 <h2 id="microlux.contour_integral" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">contour_integral</span><span class="p">(</span><span class="n">trajectory_l</span><span class="p">,</span> <span class="n">tol</span><span class="p">,</span> <span class="n">retol</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">default_strategy</span><span class="o">=</span><span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">150</span><span class="p">),</span> <span class="n">analytic</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">Tuple</span><span class="p">]</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">contour_integral</span><span class="p">(</span><span class="n">trajectory_l</span><span class="p">,</span> <span class="n">tol</span><span class="p">,</span> <span class="n">retol</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">default_strategy</span><span class="o">=</span><span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">150</span><span class="p">))</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">MagnificationInfo</span><span class="p">]</span></code>
 
 <a href="#microlux.contour_integral" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -1159,6 +1149,9 @@ This function is used to reduce the memory usage and improve the performance of 
 is hard to determine before the code runs which the basic requirement for JIT compilation. If the array length is too small, the adaptive contour integration will stop
 early and the error will be larger than the tolerance. If the array length is too large, it will cause the waste of memory and time. This waste is linear with the array length.
 So we use this pre-define shaped array to solve this problem.</p>
+<p>Derivatives use implicit image-root differentiation on the final selected
+contour mesh, supporting forward- and reverse-mode autodiff. Adaptive mesh
+selection is not differentiated.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -1191,15 +1184,6 @@ An existing internal position with <code>q &gt; 1</code> transforms as
 For example, if the default_strategy is (60, 80, 150), the array length in each layer will be 60, 140, 290, respectively.</p>
           </div>
         </li>
-        <li class="doc-section-item field-body">
-            <b><code>analytic</code></b>
-          –
-          <div class="doc-md-description">
-            <p>Use implicit root derivatives on the final sampling mesh to support
-forward- and reverse-mode differentiation. Defaults to True.
-If False, differentiate through the adaptive iterations in forward mode.</p>
-          </div>
-        </li>
     </ul>
         <p>For other parameters: please see at <a class="autorefs autorefs-internal" href="#microlux.binary_mag"><code>microlux.binary_mag</code></a></p>
 
@@ -1207,15 +1191,15 @@ If False, differentiate through the adaptive iterations in forward mode.</p>
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-<b><code>result</code></b> (              <code><span title="typing.Tuple">Tuple</span>[<span title="jax.numpy.ndarray">ndarray</span>, <span title="typing.Tuple">Tuple</span>]</code>
+<b><code>result</code></b> (              <code><span title="typing.Tuple">Tuple</span>[<span title="jax.numpy.ndarray">ndarray</span>, <a class="autorefs autorefs-internal" title="MagnificationInfo (microlux.utils.MagnificationInfo)" href="../utils/#microlux.MagnificationInfo">MagnificationInfo</a>]</code>
 )          –
           <div class="doc-md-description">
-            <p>A tuple <code>(magnification, info)</code>, where
-<code>info = (trajectory_l, rho, s, q, roots_state, error_state)</code>.</p>
+            <p>A tuple <code>(magnification, info)</code>, where <code>info</code> is a
+<a class="autorefs autorefs-internal" href="../utils/#microlux.MagnificationInfo"><code>MagnificationInfo</code></a> for one epoch.</p>
           </div>
         </li>
     </ul>
-        <p>If the contour capacity is exhausted, <code>error_state.exceed_flag</code> is True and the requested
+        <p>If the contour capacity is exhausted, <code>info.error_state.exceed_flag</code> is True and the requested
 tolerance may be unmet. Increase <code>default_strategy</code> and recompute to allow further refinement.</p>
 
 
