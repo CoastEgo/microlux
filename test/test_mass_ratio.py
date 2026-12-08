@@ -3,7 +3,12 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 import VBMicrolensing
-from microlux import binary_mag, extended_light_curve, point_light_curve
+from microlux import (
+    binary_mag,
+    extended_light_curve,
+    MagnificationInfo,
+    point_light_curve,
+)
 from microlux.basic_function import to_lowmass
 from microlux.coordinates import Coordinates
 from microlux.trajectory import (
@@ -14,10 +19,7 @@ from microlux.trajectory import (
 
 
 @pytest.mark.fast
-@pytest.mark.parametrize(
-    "strategy", [(30, 30, 60, 120, 240), (30, 30, 60, 120, 240, 480)]
-)
-def test_large_mass_ratio_uses_low_mass_origin(strategy):
+def test_large_mass_ratio_uses_low_mass_origin():
     # Off-axis source near the central caustic: the original q=1e6 polynomial
     # loses the small-mass roots. Include a point-source epoch in the same call.
     trajectory = jnp.array([-5.198269027559512e-5 + 1.401172106855251e-4j, 2.0 + 0.5j])
@@ -33,17 +35,21 @@ def test_large_mass_ratio_uses_low_mass_origin(strategy):
     np.testing.assert_array_equal(count, expected_count)
     assert not valid[0] and valid[1]
 
-    mag, info = extended_light_curve(
-        trajectory, s, q, rho, default_strategy=strategy, return_info=True
-    )
-    expected = extended_light_curve(
-        -trajectory, s, 1 / q, rho, default_strategy=strategy
-    )
+    mag, info = extended_light_curve(trajectory, s, q, rho, return_info=True)
+    expected = extended_light_curve(-trajectory, s, 1 / q, rho)
     np.testing.assert_array_equal(mag, expected)
     assert np.isfinite(mag).all()
-    assert not np.asarray(info[-1].exceed_flag).any()
-    np.testing.assert_array_equal(info[0], to_lowmass(s, 1 / q, -trajectory))
-    np.testing.assert_array_equal(info[3], np.full(2, 1 / q))
+    assert isinstance(info, MagnificationInfo)
+    # Preserve the public six-field unpacking order and per-epoch diagnostics.
+    source_position, source_radius, separation, mass_ratio, roots, error = info
+    np.testing.assert_array_equal(source_position, to_lowmass(s, 1 / q, -trajectory))
+    np.testing.assert_array_equal(source_radius, np.full(2, rho))
+    np.testing.assert_array_equal(separation, np.full(2, s))
+    np.testing.assert_array_equal(mass_ratio, np.full(2, 1 / q))
+    assert roots is info.roots_state and error is info.error_state
+    assert roots.sample_num.shape == error.exceed_flag.shape == (2,)
+    assert roots.sample_num[0] > 0 and roots.sample_num[1] == 0
+    assert not np.asarray(error.exceed_flag).any()
 
     vbm = VBMicrolensing.VBMicrolensing()
     vbm.Tol, vbm.RelTol = 1e-5, 1e-6

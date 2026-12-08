@@ -1,8 +1,9 @@
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from microlux import contour_integral, extended_light_curve
-from microlux.basic_function import to_lowmass
+from microlux import contour_integral, extended_light_curve, MagnificationInfo
+from microlux.basic_function import to_centroid, to_lowmass
 from microlux.limb_darkening import LinearLimbDarkening
 
 
@@ -18,7 +19,7 @@ def test_limb_darkening_reports_inner_annulus_overflow():
         _, state = contour_integral(
             to_lowmass(s, q, trajectory[0]), 0.01, 0.001, r, s, q, strategy
         )
-        flags.append(bool(state[-1].exceed_flag))
+        flags.append(bool(state.error_state.exceed_flag))
     assert any(flags[:-1]) and not flags[-1]
     limb_darkening = LinearLimbDarkening(0.5)
     _, info = extended_light_curve(
@@ -30,7 +31,37 @@ def test_limb_darkening_reports_inner_annulus_overflow():
         limb_darkening=limb_darkening,
         return_info=True,
     )
-    assert bool(info[-1].exceed_flag[0])
+    assert bool(info.error_state.exceed_flag[0])
     # Other diagnostics retain the outermost radius and its contour mesh.
-    np.testing.assert_array_equal(info[1], np.array([rho]))
-    np.testing.assert_array_equal(info[-2].sample_num, np.array([state[-2].sample_num]))
+    np.testing.assert_array_equal(info.rho, np.array([rho]))
+    np.testing.assert_array_equal(
+        info.roots_state.sample_num, np.array([state.roots_state.sample_num])
+    )
+
+
+@pytest.mark.fast
+def test_limb_darkening_info_survives_autodiff():
+    # One finite-source epoch and two annuli exercise the AD/diagnostics path;
+    # this checks integration of the API, not annulus discretization accuracy.
+    s, q = 0.9, 0.2
+    trajectory = to_centroid(s, q, jnp.array([0.7145553 + 0.2613920j]))
+
+    def evaluate(rho):
+        mag, info = extended_light_curve(
+            trajectory,
+            s,
+            q,
+            rho,
+            tol=1e-3,
+            retol=1e-3,
+            limb_darkening=LinearLimbDarkening(0.5),
+            n_annuli=2,
+            return_info=True,
+        )
+        return mag, (mag, info)
+
+    gradient, (mag, info) = jax.jit(jax.jacfwd(evaluate, has_aux=True))(0.01)
+    assert isinstance(info, MagnificationInfo)
+    assert np.isfinite(mag).all() and np.isfinite(gradient).all()
+    assert info.roots_state.sample_num[0] > 0
+    assert not np.asarray(info.error_state.exceed_flag).any()

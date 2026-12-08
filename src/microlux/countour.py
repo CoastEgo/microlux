@@ -1,12 +1,13 @@
 from functools import partial
 from itertools import accumulate
-from typing import Tuple
+from typing import NamedTuple, Tuple
 
 import jax
 import jax.numpy as jnp
 from jax import lax
 
 from .basic_function import (
+    basic_partial,
     get_zeta_l,
     refine_gradient,
 )
@@ -22,11 +23,49 @@ from .solution import (
 from .utils import (
     Error_State,
     Iterative_State,
+    MagnificationInfo,
     warn_length_not_enough,
 )
 
 
 jax.config.update("jax_enable_x64", True)
+
+
+class _ContourState(NamedTuple):
+    """Private adaptive state, including node-aligned (D, dz/dtheta, D') arrays.
+
+    The partials belong to these roots and theta at fixed rho, s, q. They must
+    follow every insertion, image permutation, expansion and rollback. They are
+    rebuilt for each contour solve and are not part of the public diagnostics.
+    """
+
+    trajectory_l: jax.Array
+    rho: jax.Array
+    s: jax.Array
+    q: jax.Array
+    roots: Iterative_State
+    error: Error_State
+    node_partials: tuple[jax.Array, jax.Array, jax.Array]
+
+
+@partial(jax.jit, static_argnames=("arraylength",))
+def _expand_contour_state(state, arraylength):
+    """Expand roots and their cached partials together, including saved states."""
+    roots = state.roots
+    pad_fun = lambda x, value: jnp.pad(
+        x, ((0, arraylength), (0, 0)), constant_values=value
+    )
+    return state._replace(
+        roots=roots._replace(
+            theta=pad_fun(roots.theta, jnp.nan),
+            roots=pad_fun(roots.roots, jnp.nan),
+            parity=pad_fun(roots.parity, jnp.nan),
+            ghost_roots_distant=pad_fun(roots.ghost_roots_distant, jnp.nan),
+            sort_flag=pad_fun(roots.sort_flag, True),
+        ),
+        error=state.error._replace(error_hist=pad_fun(state.error.error_hist, 0.0)),
+        node_partials=jax.tree.map(lambda x: pad_fun(x, jnp.nan), state.node_partials),
+    )
 
 
 def build_add_theta(theta, idx, add_number, max_add, max_total_num):
@@ -81,6 +120,8 @@ def _magnification_on_mesh(geometry, roots_state, capacity):
     )
     mag = 1 / 2 * jnp.sum(jnp.where(mask_diff, mag_ndarray, 0.0).sum(axis=1))
 
+    # Recompute partials here: the adaptive cache has stopped gradients,
+    # whereas this replay must retain the physical parameters' dependence.
     _, magc, parab = error_sum(mesh, rho, q, s, mask)
     return ((mag + magc + parab) / (jnp.pi * rho**2))[0]
 
@@ -108,16 +149,20 @@ def _final_magnification_jvp(capacities, primals, tangents):
     return _final_magnification(*primals, capacities), jnp.vdot(partials, tangents[0])
 
 
-@partial(jax.jit, static_argnames=["default_strategy", "analytic"])
+@partial(jax.jit, static_argnames=["default_strategy"])
 def contour_integral(
-    trajectory_l, tol, retol, rho, s, q, default_strategy=(60, 80, 150), analytic=True
-) -> Tuple[jnp.ndarray, Tuple]:
+    trajectory_l, tol, retol, rho, s, q, default_strategy=(60, 80, 150)
+) -> Tuple[jnp.ndarray, MagnificationInfo]:
     """
     Perform adaptive contour integration with pre-define shaped array.
     This function is used to reduce the memory usage and improve the performance of the contour integration. The reason is that the optimal fixed array length
     is hard to determine before the code runs which the basic requirement for JIT compilation. If the array length is too small, the adaptive contour integration will stop
     early and the error will be larger than the tolerance. If the array length is too large, it will cause the waste of memory and time. This waste is linear with the array length.
     So we use this pre-define shaped array to solve this problem.
+
+    Derivatives use implicit image-root differentiation on the final selected
+    contour mesh, supporting forward- and reverse-mode autodiff. Adaptive mesh
+    selection is not differentiated.
 
     Args:
         trajectory_l: Source position in the low-mass lens coordinate system.
@@ -129,17 +174,14 @@ def contour_integral(
             `(trajectory_l, q) -> (s - trajectory_l, 1/q)`.
         default_strategy: The default strategy for the contour integration. The array length will be added gradually according to this strategy.
             For example, if the default_strategy is (60, 80, 150), the array length in each layer will be 60, 140, 290, respectively.
-        analytic: Use implicit root derivatives on the final sampling mesh to support
-            forward- and reverse-mode differentiation. Defaults to True.
-            If False, differentiate through the adaptive iterations in forward mode.
 
     For other parameters: please see at [`microlux.binary_mag`][]
 
     Returns:
-        result: A tuple `(magnification, info)`, where
-            `info = (trajectory_l, rho, s, q, roots_state, error_state)`.
+        result: A tuple `(magnification, info)`, where `info` is a
+            [`MagnificationInfo`][microlux.MagnificationInfo] for one epoch.
 
-    If the contour capacity is exhausted, `error_state.exceed_flag` is True and the requested
+    If the contour capacity is exhausted, `info.error_state.exceed_flag` is True and the requested
     tolerance may be unmet. Increase `default_strategy` and recompute to allow further refinement.
     """
 
@@ -149,53 +191,6 @@ def contour_integral(
     # To solve this problem, here we use heriachical array length adding method to add array length gradually,
     # the problem is we should fine tuen the array length added in different layers to get the optimal performance which depends on the tolerance and parameter.
     # current is 60 + 80 + 150 = 290
-    @partial(jax.jit, static_argnums=(-1,))
-    def reshape_fun(carry, arraylength):
-        """
-        Reshape the arrays and fill the new array with NaN values.
-
-        Args:
-            carry: The carry variable.
-            arraylength (int): The length of the array to be added.
-
-        Returns:
-            The reshaped carry variable.
-        """
-        (trajectory_l, rho, s, q, roots_State, mag_State) = carry
-
-        sample_n, theta, roots, parity, ghost_roots_dis, sort_flag, Is_create = (
-            roots_State
-        )
-
-        error_hist = mag_State.error_hist
-        ## reshape the array and fill the new array with nan
-        pad_list = [theta, error_hist, roots, parity, ghost_roots_dis, sort_flag]
-        pad_value = [jnp.nan, 0.0, jnp.nan, jnp.nan, jnp.nan, True]
-        pad_fun = lambda x, y: jnp.pad(
-            x, ((0, arraylength), (0, 0)), "constant", constant_values=y
-        )
-        padded_list = jax.tree.map(pad_fun, pad_list, pad_value)
-
-        theta, error_hist, roots, parity, ghost_roots_dis, sort_flag = padded_list
-        carry = (
-            trajectory_l,
-            rho,
-            s,
-            q,
-            Iterative_State(
-                sample_n, theta, roots, parity, ghost_roots_dis, sort_flag, Is_create
-            ),
-            Error_State(
-                mag_State.mag,
-                mag_State.mag_no_diff,
-                mag_State.outloop,
-                error_hist,
-                mag_State.epsilon,
-                mag_State.epsilon_rel,
-            ),
-        )
-        return carry
-
     def secondary_contour(carry):
         """
         Perform secondary contour integration with a longer array length.
@@ -215,9 +210,7 @@ def contour_integral(
         Max_array_length += add_length
         return resultnew, resultlast, Max_array_length
 
-    init_args = (rho, s, q, trajectory_l, tol, retol)
-    if analytic:
-        init_args = lax.stop_gradient(init_args)
+    init_args = lax.stop_gradient((rho, s, q, trajectory_l, tol, retol))
     carry = contour_init(
         *init_args, inite=default_strategy[0] - 3, n_ite=default_strategy[0]
     )
@@ -227,54 +220,46 @@ def contour_integral(
     for i in range(len(default_strategy) - 1):
         add_length = default_strategy[i + 1]
 
-        resultlast = reshape_fun(resultlast, add_length)
-        result = reshape_fun(result, add_length)
+        resultlast = _expand_contour_state(resultlast, add_length)
+        result = _expand_contour_state(result, add_length)
 
         result, resultlast, Max_array_length = lax.cond(
-            (result[-2].sample_num < Max_array_length - 2),
+            (result.roots.sample_num < Max_array_length - 2),
             lambda x: (x[0], x[1], x[-1]),
             secondary_contour,
             (result, resultlast, add_length, Max_array_length),
         )
 
-    condition = result[-2].sample_num < Max_array_length - 2
+    condition = result.roots.sample_num < Max_array_length - 2
 
     def update_result_fun(carry):
         # update the exceed flag to True in the mag_State
         result_last = carry[1]
-        mag_State = result_last[-1]
+        mag_State = result_last.error
         jax.debug.callback(
-            warn_length_not_enough, carry[0][-2].sample_num, Max_array_length
+            warn_length_not_enough, carry[0].roots.sample_num, Max_array_length
         )
         mag_State_new = mag_State._replace(exceed_flag=True)
-        return (*result_last[:-1], mag_State_new)
+        return result_last._replace(error=mag_State_new)
 
     result = lax.cond(
         condition, lambda x: x[0], update_result_fun, (result, resultlast)
     )
-    if analytic:
-        roots_state, mag_state = result[-2:]
-        geometry = jnp.stack(
-            jnp.broadcast_arrays(
-                jnp.real(trajectory_l), jnp.imag(trajectory_l), rho, s, q
-            )
-        ).astype(mag_state.mag.dtype)
-        mag = _final_magnification(
-            geometry,
-            roots_state,
-            mag_state.mag[0],
-            Max_array_length,
-            tuple(accumulate(default_strategy)),
-        )
-        result = (
-            trajectory_l,
-            rho,
-            s,
-            q,
-            roots_state,
-            mag_state._replace(mag=mag[None]),
-        )
-    return (result[-1].mag[0], result)
+    roots_state, mag_state = result.roots, result.error
+    geometry = jnp.stack(
+        jnp.broadcast_arrays(jnp.real(trajectory_l), jnp.imag(trajectory_l), rho, s, q)
+    ).astype(mag_state.mag.dtype)
+    mag = _final_magnification(
+        geometry,
+        roots_state,
+        mag_state.mag[0],
+        Max_array_length,
+        tuple(accumulate(default_strategy)),
+    )
+    mag_state = mag_state._replace(mag=mag[None])
+    # Keep the public diagnostics independent of the private cache.
+    info = MagnificationInfo(trajectory_l, rho, s, q, roots_state, mag_state)
+    return mag_state.mag[0], info
 
 
 @partial(jax.jit, static_argnames=("inite", "n_ite"))
@@ -342,22 +327,21 @@ def contour_init(
             )
         )
     )
-    error_hist, magc, parab = error_sum(roots_State, rho, q, s)
+    node_partials = basic_partial(roots, theta, rho, q, s)
+    error_hist, magc, parab = error_sum(roots_State, rho, q, s, partials=node_partials)
     mag = (mag + magc + parab) / (jnp.pi * rho**2)
     error_hist += buried_error
     mag_State = Error_State(
         mag, mag_no_diff_num, outloop, error_hist, epsilon, epsilon_rel
     )
 
-    carry = (trajectory_l, rho, s, q, roots_State, mag_State)
-
-    return carry
+    return _ContourState(trajectory_l, rho, s, q, roots_State, mag_State, node_partials)
 
 
 def cond_fun(carry):
     carry, carrylast = carry
     ## function to judge whether to continue the loop use relative error
-    (trajectory_l, rho, s, q, roots_State, mag_State) = carry
+    roots_State, mag_State = carry.roots, carry.error
     theta = roots_State.theta
     sample_n = roots_State.sample_num
     error_hist = mag_State.error_hist
@@ -414,7 +398,8 @@ def while_body_fun(carry):
     carry, carrylast = carry
     carrylast = carry
     ## function to add points, calculate the error and mag
-    (trajectory_l, rho, s, q, roots_State, mag_State) = carry
+    trajectory_l, rho, s, q = carry.trajectory_l, carry.rho, carry.s, carry.q
+    roots_State, mag_State = carry.roots, carry.error
     theta = roots_State.theta
     epsilon_rel = mag_State.epsilon_rel
     error_hist = mag_State.error_hist
@@ -474,20 +459,38 @@ def while_body_fun(carry):
             max_total_num=Max_total_num,
         )
         add_zeta_l = get_zeta_l(rho, trajectory_l, add_theta)
-        roots_State_new, buried_error, add_outloop = add_points(
-            idx_all, add_zeta_l, add_theta, roots_State, s, 1 / (1 + q), q / (1 + q)
+        roots_State_new, node_partials, buried_error, add_outloop = add_points(
+            idx_all,
+            add_zeta_l,
+            add_theta,
+            roots_State,
+            carrylast.node_partials,
+            rho,
+            s,
+            q,
         )
         buried_error = buried_error / jnp.pi / rho**2
         mag_State_new = update_mag(
-            roots_State_new, mag_State, rho, q, s, buried_error, add_outloop
+            roots_State_new,
+            mag_State,
+            rho,
+            q,
+            s,
+            buried_error,
+            add_outloop,
+            node_partials,
         )
-        carry = (trajectory_l, rho, s, q, roots_State_new, mag_State_new)
-        return carry
+        return carrylast._replace(
+            roots=roots_State_new, error=mag_State_new, node_partials=node_partials
+        )
 
     def no_update_carry(carrylast):
-        trajectory_l, rho, s, q, roots_State, mag_State = carrylast
-        roots_State_new = roots_State._replace(sample_num=(sample_n + add_number.sum()))
-        return (trajectory_l, rho, s, q, roots_State_new, mag_State)
+        # Only record the capacity request. Roots and partials remain paired;
+        # the caller resumes or returns the saved state if this layer is full.
+        roots_State_new = carrylast.roots._replace(
+            sample_num=(sample_n + add_number.sum())
+        )
+        return carrylast._replace(roots=roots_State_new)
 
     carry = lax.cond(
         (sample_n + add_number.sum()) < (Max_array_length - 2),
@@ -498,7 +501,9 @@ def while_body_fun(carry):
     return (carry, carrylast)
 
 
-def update_mag(roots_State, mag_State_last, rho, q, s, buried_error, add_outloop):
+def update_mag(
+    roots_State, mag_State_last, rho, q, s, buried_error, add_outloop, node_partials
+):
     maglast = mag_State_last.mag
     epsilon = mag_State_last.epsilon
     epsilon_rel = mag_State_last.epsilon_rel
@@ -515,7 +520,7 @@ def update_mag(roots_State, mag_State_last, rho, q, s, buried_error, add_outloop
             )
         )
     )
-    error_hist, magc, parab = error_sum(roots_State, rho, q, s)
+    error_hist, magc, parab = error_sum(roots_State, rho, q, s, partials=node_partials)
     mag = (mag + magc + parab) / (jnp.pi * rho**2)
     add_mag_no_diff_num = (jnp.abs(mag - maglast) < 1 / 2 * epsilon).sum()
 

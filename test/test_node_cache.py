@@ -1,0 +1,130 @@
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+from microlux import contour_integral, MagnificationInfo, solution
+from microlux.basic_function import basic_partial, get_zeta_l
+from microlux.countour import (
+    _expand_contour_state,
+    cond_fun,
+    contour_init,
+    while_body_fun,
+)
+
+
+def assert_cached_partials(state):
+    expected = jax.jit(basic_partial)(
+        state.roots.roots, state.roots.theta, state.rho, state.q, state.s
+    )
+    for cached, fresh in zip(state.node_partials, expected):
+        np.testing.assert_array_equal(np.isfinite(cached), np.isfinite(fresh))
+        np.testing.assert_allclose(
+            cached, fresh, rtol=1e-10, atol=1e-12, equal_nan=True
+        )
+
+
+@pytest.mark.fast
+def test_node_cache_follows_growth_and_capacity_rollback():
+    rho, s, q, zeta = 0.01, 0.9, 0.2, 0.7145553 + 0.2613920j
+    initial = contour_init(rho, s, q, zeta, 1e-3, 1e-3, inite=27, n_ite=30)
+    assert_cached_partials(initial)
+    step = jax.jit(while_body_fun)
+    requested, saved = step((initial, initial))
+    assert requested.roots.sample_num >= 28  # This layer cannot fit the new nodes.
+    for original, rollback in zip(jax.tree.leaves(initial), jax.tree.leaves(saved)):
+        np.testing.assert_array_equal(original, rollback)
+    assert_cached_partials(requested)
+    assert_cached_partials(saved)
+
+    # Expanding both the requested and saved states must preserve their caches.
+    assert_cached_partials(_expand_contour_state(requested, 90))
+    current = saved = _expand_contour_state(saved, 90)
+    assert_cached_partials(current)
+    steps = 0
+    while bool(cond_fun((current, saved))):
+        current, saved = step((current, saved))
+        assert_cached_partials(current)
+        assert_cached_partials(saved)
+        steps += 1
+        assert steps < 20
+    assert 27 < current.roots.sample_num < 118
+
+    # The public result rolls back as a whole and never exposes the cache.
+    mag, info = contour_integral(zeta, 1e-3, 1e-3, rho, s, q, (30,))
+    assert isinstance(info, MagnificationInfo)
+    assert len(info) == 6
+    assert bool(info.error_state.exceed_flag)
+    np.testing.assert_array_equal(info.roots_state.roots, initial.roots.roots)
+    np.testing.assert_allclose(mag, initial.error.mag[0], rtol=1e-12)
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("delete_new_point", [False, True])
+def test_node_cache_follows_insert_delete_and_image_permutations(
+    monkeypatch, delete_new_point
+):
+    rho, s, q, zeta = 0.01, 0.9, 0.2, 0.7145553 + 0.2613920j
+    state = contour_init(rho, s, q, zeta, 0.01, inite=27, n_ite=120)
+    idx = jnp.array([2, 7, 18] + [-1] * 57)
+    theta = state.roots.theta
+    new_theta = jnp.where(idx[:, None] >= 0, (theta[idx - 1] + theta[idx]) / 2, jnp.nan)
+    original_roots = solution.get_real_roots
+    original_sort = solution.get_sorted_roots
+
+    def remove_new_point(*args):
+        roots, parity, ghost, outloop, coeff, source, angles, add_idx = original_roots(
+            *args
+        )
+        # Exercise the actual compaction helper deterministically, without
+        # depending on a rare platform-dependent root/parity failure.
+        valid = jnp.isfinite(angles[:, 0])
+        parity_sum = jnp.where(jnp.arange(len(angles)) == 1, 0, -1)
+        _, angles, parity, roots, ghost, outloop, _, _, add_idx = (
+            solution.theta_remove_fun(
+                (
+                    valid.sum(),
+                    angles,
+                    parity,
+                    roots,
+                    ghost,
+                    outloop,
+                    parity_sum,
+                    valid,
+                    add_idx,
+                )
+            )
+        )
+        return roots, parity, ghost, outloop, coeff, source, angles, add_idx
+
+    def permute_images(*args):
+        indices, flags = original_sort(*args)
+        # Change old as well as inserted image columns. Cached derivatives must
+        # still agree with an independent evaluation on the resulting roots.
+        order = jnp.where(
+            jnp.arange(len(indices))[:, None] % 2 == 0,
+            jnp.array([2, 4, 0, 3, 1]),
+            jnp.array([1, 0, 3, 4, 2]),
+        )
+        return jnp.take_along_axis(indices, order, axis=1), flags
+
+    if delete_new_point:
+        monkeypatch.setattr(solution, "get_real_roots", remove_new_point)
+    monkeypatch.setattr(solution, "get_sorted_roots", permute_images)
+
+    @jax.jit
+    def insert(*args):
+        return solution.add_points(*args)
+
+    roots, partials, _, outloop = insert(
+        idx,
+        get_zeta_l(rho, zeta, new_theta),
+        new_theta,
+        state.roots,
+        state.node_partials,
+        rho,
+        s,
+        q,
+    )
+    assert int(roots.sample_num) == 27 + 3 - int(delete_new_point)
+    assert int(outloop) == int(delete_new_point)
+    assert_cached_partials(state._replace(roots=roots, node_partials=partials))

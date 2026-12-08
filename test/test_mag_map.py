@@ -97,11 +97,10 @@ if __name__ == "__main__":
             times_jax,
             tol=1e-3,
             retol=1e-3,
-            analytic=False,
             return_info=True,
             default_strategy=(30, 30, 60, 120, 240, 480),
         )
-        return uniform_mag, info[-2].sample_num, info[-1].exceed_flag
+        return uniform_mag, info.roots_state.sample_num, info.error_state.exceed_flag
 
     for k in range(N_Runs):
         rho, q, s = parameter_space[k]
