@@ -85,6 +85,22 @@ def test_image_sorting_composes_multiple_boundaries():
 
 
 @pytest.mark.fast
+def test_image_sorting_fills_both_index_arrays():
+    # Two isolated insertions fill both the new-row and boundary lists exactly.
+    expected = np.tile(np.array([0, 1, 2, 3, 4], dtype=complex), (5, 1))
+    roots = expected.copy()
+    roots[1, [0, 1]] = roots[1, [1, 0]]
+    roots[3, [2, 3]] = roots[3, [3, 2]]
+    roots[4, [3, 4]] = roots[4, [4, 3]]
+    parity = np.tile([1.0, 1.0, -1.0, -1.0, -1.0], (5, 1))
+    flags = np.array([True, False, True, False, True])[:, None]
+
+    columns, sorted_flags = get_sorted_roots(roots, parity, flags, max_unsorted_num=2)
+    np.testing.assert_array_equal(np.take_along_axis(roots, columns, axis=1), expected)
+    np.testing.assert_array_equal(sorted_flags, np.ones_like(flags))
+
+
+@pytest.mark.fast
 def test_image_sorting_without_new_points():
     roots = jnp.tile(jnp.array([0, 2, 4, jnp.nan, jnp.nan], dtype=complex), (3, 1))
     parity = jnp.tile(jnp.array([1, -1, -1, jnp.nan, jnp.nan]), (3, 1))
