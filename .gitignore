@@ -7,7 +7,7 @@ test/picture
 *.pdf
 *.ipynb
 test/test_result
-
+.experiments/
 # Byte-compiled
 **/__pycache__
 *.egg-info/

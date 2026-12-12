@@ -1,5 +1,4 @@
 from functools import partial
-from itertools import accumulate
 from typing import NamedTuple, Tuple
 
 import jax
@@ -126,27 +125,20 @@ def _magnification_on_mesh(geometry, roots_state, capacity):
     return ((mag + magc + parab) / (jnp.pi * rho**2))[0]
 
 
-@partial(jax.custom_jvp, nondiff_argnums=(4,))
-def _final_magnification(geometry, roots_state, mag, active_capacity, capacities):
+@jax.custom_jvp
+def _final_magnification(geometry, roots_state, mag):
     """Reuse the adaptive integral's value and differentiate on its final mesh."""
     return mag
 
 
 @_final_magnification.defjvp
-def _final_magnification_jvp(capacities, primals, tangents):
-    geometry, roots_state, _, active_capacity = primals
-    # Later layers only padded this mesh. Replay the area at its original capacity.
-    layer = jnp.sum(active_capacity > jnp.asarray(capacities[:-1]))
-    # Only the five local partials need to be saved for the reverse pass over epochs.
-    grad_on_mesh = jax.grad(_magnification_on_mesh)
-    partials = lax.switch(
-        layer,
-        [partial(grad_on_mesh, capacity=n) for n in capacities],
-        geometry,
-        roots_state,
-    )
+def _final_magnification_jvp(primals, tangents):
+    geometry, roots_state, _ = primals
+    # Replay before padding the public diagnostics, at the selected layer's size.
+    capacity = roots_state.theta.shape[0]
+    partials = jax.grad(_magnification_on_mesh)(geometry, roots_state, capacity)
     # Calling the primal keeps its derivative when differentiating this rule again.
-    return _final_magnification(*primals, capacities), jnp.vdot(partials, tangents[0])
+    return _final_magnification(*primals), jnp.vdot(partials, tangents[0])
 
 
 @partial(jax.jit, static_argnames=["default_strategy"])
@@ -185,81 +177,57 @@ def contour_integral(
     tolerance may be unmet. Increase `default_strategy` and recompute to allow further refinement.
     """
 
-    # JIT compile operation needs shape of the array to be determined.
-    # But for optimial sampling, It is hard to know the array length before the code runs so we need to assign large enough array length
-    # which will cause the waste of memory and time.
-    # To solve this problem, here we use heriachical array length adding method to add array length gradually,
-    # the problem is we should fine tuen the array length added in different layers to get the optimal performance which depends on the tolerance and parameter.
-    # current is 60 + 80 + 150 = 290
-    def secondary_contour(carry):
-        """
-        Perform secondary contour integration with a longer array length.
-
-        Args:
-            carry: The carry variable.
-
-        Returns:
-            The result of the secondary contour integration.
-        """
-        result, resultlast, add_length, Max_array_length = carry
-
-        resultnew, resultlast = lax.while_loop(
-            cond_fun, while_body_fun, (resultlast, resultlast)
-        )
-
-        Max_array_length += add_length
-        return resultnew, resultlast, Max_array_length
-
+    initial_capacity = default_strategy[0]
+    total_capacity = sum(default_strategy)
     init_args = lax.stop_gradient((rho, s, q, trajectory_l, tol, retol))
-    carry = contour_init(
-        *init_args, inite=default_strategy[0] - 3, n_ite=default_strategy[0]
+    initial = contour_init(
+        *init_args, inite=initial_capacity - 3, n_ite=initial_capacity
     )
-    result, resultlast = lax.while_loop(cond_fun, while_body_fun, (carry, carry))
-
-    Max_array_length = default_strategy[0]
-    for i in range(len(default_strategy) - 1):
-        add_length = default_strategy[i + 1]
-
-        resultlast = _expand_contour_state(resultlast, add_length)
-        result = _expand_contour_state(result, add_length)
-
-        result, resultlast, Max_array_length = lax.cond(
-            (result.roots.sample_num < Max_array_length - 2),
-            lambda x: (x[0], x[1], x[-1]),
-            secondary_contour,
-            (result, resultlast, add_length, Max_array_length),
-        )
-
-    condition = result.roots.sample_num < Max_array_length - 2
-
-    def update_result_fun(carry):
-        # update the exceed flag to True in the mag_State
-        result_last = carry[1]
-        mag_State = result_last.error
-        jax.debug.callback(
-            warn_length_not_enough, carry[0].roots.sample_num, Max_array_length
-        )
-        mag_State_new = mag_State._replace(exceed_flag=True)
-        return result_last._replace(error=mag_State_new)
-
-    result = lax.cond(
-        condition, lambda x: x[0], update_result_fun, (result, resultlast)
-    )
-    roots_state, mag_state = result.roots, result.error
     geometry = jnp.stack(
         jnp.broadcast_arrays(jnp.real(trajectory_l), jnp.imag(trajectory_l), rho, s, q)
-    ).astype(mag_state.mag.dtype)
-    mag = _final_magnification(
-        geometry,
-        roots_state,
-        mag_state.mag[0],
-        Max_array_length,
-        tuple(accumulate(default_strategy)),
+    ).astype(initial.error.mag.dtype)
+
+    def finish(state):
+        mag = _final_magnification(geometry, state.roots, state.error.mag[0])
+        # All branches must return the same public shapes, even on early exit.
+        padding = total_capacity - state.roots.theta.shape[0]
+        if padding:
+            state = _expand_contour_state(state, padding)
+        error = state.error._replace(mag=mag[None])
+        return mag, MagnificationInfo(trajectory_l, rho, s, q, state.roots, error)
+
+    def solve_layer(state, layer):
+        # Python unrolls the static strategy. Only a full layer runs the next one.
+        if layer:
+            state = _expand_contour_state(state, default_strategy[layer])
+        capacity = state.roots.theta.shape[0]
+        current, saved = lax.while_loop(cond_fun, while_body_fun, (state, state))
+
+        def out_of_space():
+            # The attempted insertion only updated the count. Resume from the
+            # last valid mesh, or return it with a warning at the final layer.
+            if layer + 1 < len(default_strategy):
+                return solve_layer(saved, layer + 1)
+            jax.debug.callback(
+                warn_length_not_enough, current.roots.sample_num, capacity
+            )
+            return finish(saved._replace(error=saved.error._replace(exceed_flag=True)))
+
+        return lax.cond(
+            current.roots.sample_num < capacity - 2,
+            lambda: finish(current),
+            out_of_space,
+        )
+
+    # Starting at capacity - 3, even one insertion violates count < capacity - 2.
+    # A single layer still needs the attempted count for its overflow warning.
+    if len(default_strategy) == 1:
+        return solve_layer(initial, 0)
+    return lax.cond(
+        cond_fun((initial, initial)),
+        lambda: solve_layer(initial, 1),
+        lambda: finish(initial),
     )
-    mag_state = mag_state._replace(mag=mag[None])
-    # Keep the public diagnostics independent of the private cache.
-    info = MagnificationInfo(trajectory_l, rho, s, q, roots_state, mag_state)
-    return mag_state.mag[0], info
 
 
 @partial(jax.jit, static_argnames=("inite", "n_ite"))

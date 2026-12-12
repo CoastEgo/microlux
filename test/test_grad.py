@@ -37,15 +37,23 @@ def test_contour_source_curvature():
 
 
 @pytest.mark.fast
-@pytest.mark.parametrize("strategy, exceeded", [((30, 30, 60), False), ((30,), True)])
-def test_gradient_uses_selected_contour(strategy, exceeded):
-    # A source crossing a caustic needs the second layer at this tolerance.
-    params = jnp.array([0.7145553, 0.2613920, 0.01, 0.9, 0.2])
+@pytest.mark.parametrize(
+    "zeta, tol, strategy, counts, exceeded",
+    [
+        pytest.param(0.62 + 0.2j, 1.0, (30, 30, 60), (27,), False, id="initial"),
+        pytest.param(
+            0.7145553 + 0.2613920j, 1e-3, (30, 30, 60), range(31, 58), False, id="grow"
+        ),
+        pytest.param(0.7145553 + 0.2613920j, 1e-3, (30,), (27,), True, id="rollback"),
+    ],
+)
+def test_gradient_uses_selected_contour(zeta, tol, strategy, counts, exceeded):
+    params = jnp.array([zeta.real, zeta.imag, 0.01, 0.9, 0.2])
 
     @jax.jit
     def evaluate(params):
         x, y, rho, s, q = params
-        mag, info = contour_integral(x + 1j * y, 1e-3, 1e-3, rho, s, q, strategy)
+        mag, info = contour_integral(x + 1j * y, tol, tol, rho, s, q, strategy)
         return mag, (
             info.roots_state.sample_num,
             info.error_state.exceed_flag,
@@ -60,10 +68,10 @@ def test_gradient_uses_selected_contour(strategy, exceeded):
     assert np.isfinite(mag) and np.isfinite(info_mag)
     assert np.isfinite(forward).all() and np.isfinite(reverse).all()
     assert bool(flag) == exceeded
-    if not exceeded:
-        assert strategy[0] < count < sum(strategy[:2]) - 2
-    else:
-        assert count == strategy[0] - 3
+    assert int(count) in counts
+    assert theta.shape == (sum(strategy), 1)
+    assert np.isfinite(theta[:count]).all()
+    assert np.isnan(theta[count:]).all()
     np.testing.assert_allclose(mag, info_mag, rtol=1e-12)
     np.testing.assert_allclose(forward, reverse, rtol=1e-7, atol=1e-7)
 

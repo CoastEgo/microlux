@@ -50,7 +50,10 @@ def test_node_cache_follows_growth_and_capacity_rollback():
     assert 27 < current.roots.sample_num < 118
 
     # The public result rolls back as a whole and never exposes the cache.
-    mag, info = contour_integral(zeta, 1e-3, 1e-3, rho, s, q, (30,))
+    with pytest.warns(UserWarning, match=rf"{int(requested.roots.sample_num)} vs 28"):
+        mag, info = jax.block_until_ready(
+            contour_integral(zeta, 1e-3, 1e-3, rho, s, q, (30,))
+        )
     assert isinstance(info, MagnificationInfo)
     assert len(info) == 6
     assert bool(info.error_state.exceed_flag)
