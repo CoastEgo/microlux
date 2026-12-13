@@ -48,61 +48,36 @@ def error_ordinary(deXProde2X, de_z, delta_theta, z, parity, de_deXPro_de2X):
 
 
 def error_critial(pos_idx, neg_idx, i, create, parity, deXProde2X, z, de_z):
-    # pos_idx=jnp.where(((Is_create[i]==create)|(Is_create[i]==10))&(parity[i]==-1*create),size=1)[0]
-    # neg_idx=jnp.where(((Is_create[i]==create)|(Is_create[i]==10))&(parity[i]==1*create),size=1)[0]
-    z_pos = z[i, pos_idx]
-    z_neg = z[i, neg_idx]
+    z_pos, z_neg = z[i, pos_idx], z[i, neg_idx]
+    v_pos, v_neg = de_z[i, pos_idx], de_z[i, neg_idx]
+    delta_z = z_pos - z_neg
+    v_sum = v_pos + v_neg
+    speed = jnp.sqrt(jnp.abs(dot_product(v_pos, v_neg)))
+    theta_wave = jnp.abs(delta_z) / speed
 
-    theta_wave = jnp.abs(z_pos - z_neg) / jnp.sqrt(
-        jnp.abs(dot_product(de_z[i, pos_idx], de_z[i, neg_idx]))
-    )
+    # Factor out the common angular width to evaluate ce4 = ce1 / theta_wave
+    # even at zero width. See notes/critical-image-refinement.md.
+    sign = parity[i, pos_idx]
+    delta_D = deXProde2X[i, pos_idx] - deXProde2X[i, neg_idx]
+    p1_per_angle = sign * delta_D * theta_wave**2 / 24
+    p2_per_angle = sign * (delta_z.real * v_sum.imag - delta_z.imag * v_sum.real) / 12
+    dAcP = 0.5 * (p1_per_angle + p2_per_angle) * theta_wave
 
-    dAcP_v1 = (
-        parity[i, pos_idx]
-        * 1
-        / 24
-        * (deXProde2X[i, pos_idx] - deXProde2X[i, neg_idx])
-        * theta_wave**3
-    )  # old version of parabolic correction term at the critical point
-    dAcP_v2 = (
-        -1
-        / 12
-        * (
-            (z[i, neg_idx].real - z[i, pos_idx].real)
-            * (de_z[i, pos_idx].imag + de_z[i, neg_idx].imag)
-            - (z[i, neg_idx].imag - z[i, pos_idx].imag)
-            * (de_z[i, pos_idx].real + de_z[i, neg_idx].real)
-        )
-        * theta_wave
-        * parity[i, pos_idx]
-    )  # new version of parabolic correction term at the critical point
-    dAcP = 0.5 * (dAcP_v1 + dAcP_v2)
-
-    # ce1=1/48*jnp.abs(deXProde2X[i,pos_idx]+deXProde2X[i,neg_idx])*theta_wave**3 # old version
-    ce1 = 0.5 * jnp.abs(dAcP_v1 - dAcP_v2)  # disagreement of the two estimates
+    ce4 = 0.5 * jnp.abs(p1_per_angle - p2_per_angle)
+    ce1 = ce4 * theta_wave
     ce2 = (
         3
         / 2
         * jnp.abs(
-            dot_product(z_pos - z_neg, de_z[i, pos_idx] - de_z[i, neg_idx])
-            - create
-            * 2
-            * jnp.abs(z_pos - z_neg)
-            * jnp.sqrt(jnp.abs(dot_product(de_z[i, pos_idx], de_z[i, neg_idx])))
+            dot_product(delta_z, v_pos - v_neg) - create * 2 * jnp.abs(delta_z) * speed
         )
         * theta_wave
     )
     ce3 = 1 / 10 * jnp.abs(dAcP) * theta_wave**2
-    ce_tot = ce1 + ce2 + ce3
+    ce_tot = ce1 + ce2 + ce3 + ce4
 
-    return (
-        ce_tot,
-        jnp.sum(dAcP),
-        1
-        / 2
-        * (z[i, pos_idx].imag + z[i, neg_idx].imag)
-        * (z[i, pos_idx].real - z[i, neg_idx].real),
-    )  # critial 附近的抛物线近似'''
+    trapezoid = 0.5 * (z_pos.imag + z_neg.imag) * delta_z.real
+    return ce_tot, jnp.sum(dAcP), trapezoid
 
 
 def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):

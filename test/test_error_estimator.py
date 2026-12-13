@@ -52,21 +52,39 @@ def test_hidden_caustic_crossing_between_three_image_nodes():
 @pytest.mark.fast
 @pytest.mark.parametrize("create", [-1, 1])
 def test_critical_error_uses_two_independent_parabolic_estimates(create):
-    # Unit separation and opposite unit velocities give theta_wave=1 and ce2=0.
-    # The two parabolic estimates are -create and 0, so ce1=1/2, ce3=1/20.
+    # With theta_wave=2 the corrections are -2*create and create.
+    # Thus ce1=1.5, ce2=0, ce3=0.2 and ce4=ce1/theta_wave=0.75.
     error, parabola, trapezoid = error_critial(
         0,
         1,
         0,
         create,
         jnp.array([[-create, create]]),
-        jnp.array([[24.0, 0.0]]),
-        jnp.array([[0.0j, 1.0 + 0.0j]]),
-        jnp.array([[-create + 0.0j, create + 0.0j]]),
+        jnp.array([[6.0, 0.0]]),
+        jnp.array([[0.0j, 2.0 + 0.0j]]),
+        jnp.array([[-create + 0.0j, create + 3.0j]]),
     )
-    np.testing.assert_allclose(error, 0.55, rtol=1e-14)
+    np.testing.assert_allclose(error, 2.45, rtol=1e-14)
     np.testing.assert_allclose(parabola, -create / 2, rtol=1e-14)
     assert trapezoid == 0
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("gap", [0.0, 1e-120])
+def test_critical_error_at_vanishing_width(gap):
+    # theta_wave = gap. The cubic area underflows before the quadratic ce4.
+    error, parabola, _ = error_critial(
+        0,
+        1,
+        0,
+        1,
+        jnp.array([[-1, 1]]),
+        jnp.array([[24.0, 0.0]]),
+        jnp.array([[0j, gap + 0j]]),
+        jnp.array([[-1.0 + 0j, 1.0 + 0j]]),
+    )
+    np.testing.assert_allclose(error, 0.5 * gap**2, rtol=1e-14, atol=0)
+    assert parabola == 0
 
 
 @pytest.mark.fast
