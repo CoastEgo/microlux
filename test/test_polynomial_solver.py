@@ -20,6 +20,17 @@ s_values = [0.6, 1.0, 1.4]
 
 
 @pytest.mark.fast
+def test_singular_newton_step_preserves_other_roots():
+    # At z = 0 the Newton step for z**5 - c divides by zero. The other
+    # four iterates should still converge without that interaction term.
+    c = 1.0 - 0.5j
+    coeffs = jnp.array([1, 0, 0, 0, 0, -c])
+    initial = jnp.array([0, 2, 1j, -1j, -1])
+    roots = Aberth_Ehrlich(coeffs, initial)
+    assert jnp.count_nonzero(jnp.abs(roots**5 - c) < 1e-12) >= 4
+
+
+@pytest.mark.fast
 def test_complex_root_tangents():
     def roots_of_quintic(c):
         coeffs = jnp.array([1, 0, 0, 0, 0, -c])
