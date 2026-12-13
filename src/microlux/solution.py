@@ -247,22 +247,8 @@ def get_real_roots(coff, zeta_l, theta, s, m1, m2, add_idx):
     idx_parity_wrong = jnp.where((parity_sum != -1) & mask, size=n_ite, fill_value=-1)[
         0
     ]  # parity计算出现错误的根的索引
-    real_parity = lax.cond(
-        (idx_parity_wrong != -1).any(),
-        update_parity,
-        lambda x: x[-1],
-        (
-            zeta_l,
-            real_roots,
-            nan_num,
-            sample_n,
-            idx_parity_wrong,
-            cond,
-            s,
-            m1,
-            m2,
-            real_parity,
-        ),
+    real_parity = update_parity(
+        zeta_l, real_roots, nan_num, idx_parity_wrong, cond, s, m1, m2, real_parity
     )
     parity_sum = jnp.nansum(real_parity, axis=1)
     bad_parities_cond = parity_sum != -1
@@ -309,46 +295,20 @@ def get_real_roots(coff, zeta_l, theta, s, m1, m2, add_idx):
     )
 
 
-def update_parity(carry):
-    (
-        zeta_l,
-        real_roots,
-        nan_num,
-        sample_n,
-        idx_parity_wrong,
-        cond,
-        s,
-        m1,
-        m2,
-        real_parity,
-    ) = carry
-
-    def loop_parity_body(carry, i):  ##循环体
-        zeta_l, real_roots, real_parity, nan_num, sample_n, cond, s, m1, m2 = carry
-        temp = real_roots[i]
-        parity_process_fun = lambda x: lax.cond(
-            (nan_num[i] == 0) & (i < sample_n),
+def update_parity(
+    zeta_l, real_roots, nan_num, idx_parity_wrong, cond, s, m1, m2, real_parity
+):
+    def fix_parity(pos, parity):
+        i = idx_parity_wrong[pos]
+        return lax.cond(
+            nan_num[i] == 0,
             parity_5_roots_fun,
             parity_3_roots_fun,
-            x,
+            (real_roots[i], zeta_l, parity, i, cond, nan_num, s, m1, m2),
         )
-        real_parity = lax.cond(
-            i < sample_n,
-            parity_process_fun,
-            lambda x: x[2],
-            (temp, zeta_l, real_parity, i, cond, nan_num, s, m1, m2),
-        )
-        # real_parity=lax.cond((nan_num[i]==0)&(i<sample_n),parity_true1_fun,parity_false1_fun,(temp,zeta_l,real_parity,i,cond,nan_num,s,m1,m2))
-        return (zeta_l, real_roots, real_parity, nan_num, sample_n, cond, s, m1, m2), i
 
-    carry, _ = lax.scan(
-        loop_parity_body,
-        (zeta_l, real_roots, real_parity, nan_num, sample_n, cond, s, m1, m2),
-        idx_parity_wrong,
-    )
-    zeta_l, real_roots, real_parity, nan_num, sample_n, cond, s, m1, m2 = carry
-    real_parity = real_parity.at[-1].set(jnp.nan)
-    return real_parity
+    # A full batch has no spare last row for the -1 padding indices.
+    return lax.fori_loop(0, (idx_parity_wrong >= 0).sum(), fix_parity, real_parity)
 
 
 def parity_5_roots_fun(carry):  ##对于5个根怎么判断其parity更加合理

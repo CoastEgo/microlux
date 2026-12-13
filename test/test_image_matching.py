@@ -2,8 +2,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from microlux.basic_function import get_parity, get_poly_coff
 from microlux.linear_sum_assignment import find_nearest
-from microlux.solution import get_sorted_roots
+from microlux.solution import get_real_roots, get_sorted_roots
 from scipy.optimize import linear_sum_assignment
 
 
@@ -56,6 +57,23 @@ def test_image_matching_resolves_small_gap_with_nan_padding():
     columns = np.asarray(jax.jit(find_nearest)(old, parity, new, parity))
     np.testing.assert_array_equal(columns[:3], [0, 2, 1])
     np.testing.assert_array_equal(np.sort(columns), np.arange(5))
+
+
+@pytest.mark.fast
+def test_parity_repair_preserves_last_row_of_full_batch(monkeypatch):
+    # Only the three-image row needs repair. The last row has five real images.
+    s, m1, m2 = 0.9, 5 / 6, 1 / 6
+    zeta = jnp.array([[1.5 + 0.2j], [0.75 + 0.05j]])
+    theta = jnp.array([[0.0], [jnp.pi]])
+
+    def flip_first_row(*args):
+        return get_parity(*args).at[0].multiply(-1)
+
+    monkeypatch.setattr("microlux.solution.get_parity", flip_first_row)
+    roots, parity, *_ = get_real_roots(
+        get_poly_coff(zeta, s, m2), zeta, theta, s, m1, m2, jnp.array([1, 2])
+    )
+    np.testing.assert_array_equal(parity, get_parity(roots, s, m1, m2))
 
 
 @pytest.mark.fast
