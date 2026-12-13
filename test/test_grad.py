@@ -41,8 +41,9 @@ def test_contour_source_curvature():
     "zeta, tol, strategy, counts, exceeded",
     [
         pytest.param(0.62 + 0.2j, 1.0, (30, 30, 60), (27,), False, id="initial"),
+        # A crossing that keeps the middle-layer mesh fixed under both FD steps.
         pytest.param(
-            0.7145553 + 0.2613920j, 1e-3, (30, 30, 60), range(31, 58), False, id="grow"
+            0.714 + 0.262j, 1e-3, (30, 30, 60), range(31, 58), False, id="grow"
         ),
         pytest.param(0.7145553 + 0.2613920j, 1e-3, (30,), (27,), True, id="rollback"),
     ],

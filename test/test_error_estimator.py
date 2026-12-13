@@ -2,8 +2,51 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from microlux import contour_integral
 from microlux.basic_function import basic_partial
 from microlux.error_estimator import error_critial
+from microlux.solution import _ghost_pair, get_buried_error
+
+
+@pytest.mark.fast
+def test_ghost_slope_near_axial_cusp():
+    # The two roots approach z=2, where direct evaluation of 1-Ja*conj(Jb)
+    # loses the determinant (~5.38e-22). With S_n = sum(m_i/(2-z_i)^n),
+    # the axial limit at theta = pi/2 is -4*S_3/(S_4 - S_3**2).
+    a, b = 2.0 + 5e-11 + 0j, 2.0 - 5e-11 + 0j
+    pair = jax.jit(_ghost_pair)(a, b, jnp.pi / 2, 1.2, 4 / 7, 3 / 7)
+    np.testing.assert_allclose(pair[1], -58688 / 675, rtol=1e-10)
+
+
+@pytest.mark.fast
+def test_ghost_refinement_is_local_and_bounded():
+    # Equal endpoint gaps can hide a dip. A vanishing gap saturates only the
+    # adjacent intervals, and a five-image endpoint has no ghost pair.
+    ghost = jnp.array(
+        [[1, -2], [1, 2], [1, 0], [1e-12, 0], [0, jnp.nan], [jnp.nan, jnp.nan]]
+    )
+    theta = jnp.arange(len(ghost))[:, None]
+    score = get_buried_error(ghost, len(ghost), theta, rho=1.0)
+    np.testing.assert_array_equal(score[:, 0], [0, 0.125, 0, 1, 1, 0])
+
+
+@pytest.mark.fast
+def test_hidden_caustic_crossing_between_three_image_nodes():
+    # Both crossings (theta ≈ 2.8261 and 2.8292) lie in one initial interval.
+    mag, info = contour_integral(
+        0.6377684602282292 - 0.0009262377497531735j,
+        tol=0.01,
+        retol=1e-4,
+        rho=0.003,
+        s=1.57,
+        q=4e-6,
+        default_strategy=(30, 30, 60, 120),
+    )
+    assert np.count_nonzero(info.roots_state.Is_create[3]) == 2
+    assert not info.error_state.exceed_flag
+    assert info.roots_state.ghost_roots_distant.shape == info.roots_state.theta.shape
+    # VBMicrolensing agrees at absolute tolerances 1e-6 and 1e-7.
+    np.testing.assert_allclose(mag, 2.019982, rtol=1e-4)
 
 
 @pytest.mark.fast

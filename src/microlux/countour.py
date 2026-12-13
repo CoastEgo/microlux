@@ -193,8 +193,12 @@ def contour_integral(
         padding = total_capacity - state.roots.theta.shape[0]
         if padding:
             state = _expand_contour_state(state, padding)
+        # The squared-gap slope is private to refinement.
+        roots = state.roots._replace(
+            ghost_roots_distant=state.roots.ghost_roots_distant[:, :1]
+        )
         error = state.error._replace(mag=mag[None])
-        return mag, MagnificationInfo(trajectory_l, rho, s, q, state.roots, error)
+        return mag, MagnificationInfo(trajectory_l, rho, s, q, roots, error)
 
     def solve_layer(state, layer):
         # Python unrolls the static strategy. Only a full layer runs the next one.
@@ -265,7 +269,7 @@ def contour_init(
         coff, zeta_l, theta, s, m1, m2, jnp.arange(n_ite)
     )
 
-    buried_error = get_buried_error(ghost_roots_dis, sample_n) / jnp.pi / rho**2
+    buried_error = get_buried_error(ghost_roots_dis, sample_n, theta, rho)
 
     sort_flag = jnp.where(jnp.arange(n_ite) < inite, False, True)[
         :, None
@@ -437,7 +441,6 @@ def while_body_fun(carry):
             s,
             q,
         )
-        buried_error = buried_error / jnp.pi / rho**2
         mag_State_new = update_mag(
             roots_State_new,
             mag_State,
