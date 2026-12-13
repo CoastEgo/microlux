@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from microlux import contour_integral
 from microlux.basic_function import basic_partial
+from microlux.countour import cond_fun, contour_init
 from microlux.error_estimator import error_critial
 from microlux.solution import _ghost_pair, get_buried_error
 
@@ -85,6 +86,24 @@ def test_critical_error_at_vanishing_width(gap):
     )
     np.testing.assert_allclose(error, 0.5 * gap**2, rtol=1e-14, atol=0)
     assert parabola == 0
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize(
+    "zeta, retol, refine",
+    [
+        (0.7145553 + 0.261392j, 1e-3, True),  # Crossing, peak e4 at 2.72 times budget.
+        (0.7145553 + 0.261392j, 4e-3, False),  # Same crossing, now below budget.
+        (0.694 + 0.232j, 1e-3, False),  # No crossing, despite e4 at 5.23 times budget.
+    ],
+)
+def test_e4_can_override_absolute_tolerance_only_at_crossings(zeta, retol, refine):
+    # A loose absolute tolerance isolates the stopping decision on the first mesh.
+    state = contour_init(0.01, 0.9, 0.2, zeta, 1.0, retol, inite=27, n_ite=30)
+    errors = state.error.error_hist
+    assert np.sum(errors) < state.error.epsilon
+    assert np.max(errors) > abs(state.error.mag[0]) * retol / np.sqrt(27 / 2)
+    assert bool(cond_fun((state, state))) == refine
 
 
 @pytest.mark.fast

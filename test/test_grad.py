@@ -145,7 +145,8 @@ def test_separation_gradient_at_critical_connection():
     grad, exceeded = jax.grad(magnification, has_aux=True)(0.0)
     assert not exceeded
     # VBMicrolensing central differences at steps 3e-7 and 1e-7 in log10(s).
-    np.testing.assert_allclose(grad, 40723.381, rtol=2e-3)
+    # The absolute tolerance alone stops while peak ordinary e4 is still too large.
+    np.testing.assert_allclose(grad, 40723.381, rtol=1e-4)
 
 
 @pytest.mark.fast
