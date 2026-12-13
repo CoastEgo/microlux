@@ -44,65 +44,40 @@ def error_ordinary(deXProde2X, de_z, delta_theta, z, parity, de_deXPro_de2X):
     )  ## e4 is the error item to estimate the gradient error of the parabolic correction term
     # jax.debug.print('{}',jnp.nansum(e4)))
     e_tot = e1 + e2 + e3 + e4
-    return e_tot, dAp  # 抛物线近似的补偿项
+    return e_tot, dAp, e4
 
 
 def error_critial(pos_idx, neg_idx, i, create, parity, deXProde2X, z, de_z):
-    # pos_idx=jnp.where(((Is_create[i]==create)|(Is_create[i]==10))&(parity[i]==-1*create),size=1)[0]
-    # neg_idx=jnp.where(((Is_create[i]==create)|(Is_create[i]==10))&(parity[i]==1*create),size=1)[0]
-    z_pos = z[i, pos_idx]
-    z_neg = z[i, neg_idx]
+    z_pos, z_neg = z[i, pos_idx], z[i, neg_idx]
+    v_pos, v_neg = de_z[i, pos_idx], de_z[i, neg_idx]
+    delta_z = z_pos - z_neg
+    v_sum = v_pos + v_neg
+    speed = jnp.sqrt(jnp.abs(dot_product(v_pos, v_neg)))
+    theta_wave = jnp.abs(delta_z) / speed
 
-    theta_wave = jnp.abs(z_pos - z_neg) / jnp.sqrt(
-        jnp.abs(dot_product(de_z[i, pos_idx], de_z[i, neg_idx]))
-    )
+    # Factor out the common angular width to evaluate ce4 = ce1 / theta_wave
+    # even at zero width. See notes/critical-image-refinement.md.
+    sign = parity[i, pos_idx]
+    delta_D = deXProde2X[i, pos_idx] - deXProde2X[i, neg_idx]
+    p1_per_angle = sign * delta_D * theta_wave**2 / 24
+    p2_per_angle = sign * (delta_z.real * v_sum.imag - delta_z.imag * v_sum.real) / 12
+    dAcP = 0.5 * (p1_per_angle + p2_per_angle) * theta_wave
 
-    dAcP_v1 = (
-        parity[i, pos_idx]
-        * 1
-        / 24
-        * (deXProde2X[i, pos_idx] - deXProde2X[i, neg_idx])
-        * theta_wave**3
-    )  # old version of parabolic correction term at the critical point
-    dAcP_v2 = (
-        -1
-        / 12
-        * (
-            (z[i, neg_idx].real - z[i, pos_idx].real)
-            * (de_z[i, pos_idx].imag + de_z[i, neg_idx].imag)
-            - (z[i, neg_idx].imag - z[i, pos_idx].imag)
-            * (de_z[i, pos_idx].real + de_z[i, neg_idx].real)
-        )
-        * theta_wave
-        * parity[i, pos_idx]
-    )  # new version of parabolic correction term at the critical point
-    dAcP = 0.5 * (dAcP_v1 + dAcP_v2)
-
-    # ce1=1/48*jnp.abs(deXProde2X[i,pos_idx]+deXProde2X[i,neg_idx])*theta_wave**3 # old version
-    ce1 = 0.5 * jnp.abs(dAcP_v1 - dAcP_v2)  # disagreement of the two estimates
+    ce4 = 0.5 * jnp.abs(p1_per_angle - p2_per_angle)
+    ce1 = ce4 * theta_wave
     ce2 = (
         3
         / 2
         * jnp.abs(
-            dot_product(z_pos - z_neg, de_z[i, pos_idx] - de_z[i, neg_idx])
-            - create
-            * 2
-            * jnp.abs(z_pos - z_neg)
-            * jnp.sqrt(jnp.abs(dot_product(de_z[i, pos_idx], de_z[i, neg_idx])))
+            dot_product(delta_z, v_pos - v_neg) - create * 2 * jnp.abs(delta_z) * speed
         )
         * theta_wave
     )
     ce3 = 1 / 10 * jnp.abs(dAcP) * theta_wave**2
-    ce_tot = ce1 + ce2 + ce3
+    ce_tot = ce1 + ce2 + ce3 + ce4
 
-    return (
-        ce_tot,
-        jnp.sum(dAcP),
-        1
-        / 2
-        * (z[i, pos_idx].imag + z[i, neg_idx].imag)
-        * (z[i, pos_idx].real - z[i, neg_idx].real),
-    )  # critial 附近的抛物线近似'''
+    trapezoid = 0.5 * (z_pos.imag + z_neg.imag) * delta_z.real
+    return ce_tot, jnp.sum(dAcP), trapezoid
 
 
 def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):
@@ -124,7 +99,7 @@ def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):
     delta_theta = jnp.diff(theta, axis=0)
 
     mag = jnp.array([0.0])
-    e_ord, parab = error_ordinary(
+    e_ord, parab, e4 = error_ordinary(
         deXProde2X, de_z, delta_theta, z, parity, de_deXPro_de2X
     )
 
@@ -140,10 +115,7 @@ def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):
         mask, de_z, 10.0
     )  # avoid the nan value in the theta_wave calculation
 
-    def no_create_true_fun(carry):
-        ## if there is image create or destroy, we need to calculate the error
-
-        mag, parab, error_hist = carry
+    def crossing_terms():
         critial_row_idx, critial_pos_idx, critial_neg_idx, create_array = Is_create
         total_num = (create_array != 0).sum()
         result_row_idx = critial_row_idx
@@ -164,23 +136,24 @@ def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):
         )
         magc = jnp.where(jnp.arange(len(magc)) < total_num, magc, 0.0)
         dApc = jnp.where(jnp.arange(len(dApc)) < total_num, dApc, 0.0)
-        error_hist = error_hist.at[(result_row_idx - (create_array - 1) // 2), 0].add(
-            critical_error
+        critical_hist = (
+            jnp.zeros_like(theta)
+            .at[(result_row_idx - (create_array - 1) // 2), 0]
+            .add(critical_error)
         )
-        mag += jnp.sum(magc)
-        parab += jnp.sum(dApc)
+        # Sum ordinary images per interval before taking the peak. A newly
+        # created or destroyed pair has no ordinary segment across the gap.
+        e4_peak = jnp.max(jnp.sum(jnp.where(diff_mask, e4, 0.0), axis=1))
+        return jnp.sum(magc), jnp.sum(dApc), critical_hist, e4_peak
 
-        return (mag, parab, error_hist)
-
-    carry = jax.lax.cond(
+    mag_c, parab_c, error_hist_c, crossing_e4_peak = jax.lax.cond(
         caustic_crossing,
-        no_create_true_fun,
-        lambda x: x,
-        (0.0, 0.0, jnp.zeros_like(theta)),
+        crossing_terms,
+        lambda: (0.0, 0.0, jnp.zeros_like(theta), 0.0),
     )
-    mag_c, parab_c, error_hist_c = carry
     mag += mag_c
     parab += parab_c
     error_hist += error_hist_c
 
-    return error_hist / (np.pi * rho**2), mag, parab
+    source_area = np.pi * rho**2
+    return error_hist / source_area, mag, parab, crossing_e4_peak / source_area

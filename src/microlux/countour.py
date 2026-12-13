@@ -45,6 +45,7 @@ class _ContourState(NamedTuple):
     roots: Iterative_State
     error: Error_State
     node_partials: tuple[jax.Array, jax.Array, jax.Array]
+    crossing_e4_peak: jax.Array
 
 
 @partial(jax.jit, static_argnames=("arraylength",))
@@ -121,7 +122,7 @@ def _magnification_on_mesh(geometry, roots_state, capacity):
 
     # Recompute partials here: the adaptive cache has stopped gradients,
     # whereas this replay must retain the physical parameters' dependence.
-    _, magc, parab = error_sum(mesh, rho, q, s, mask)
+    _, magc, parab, _ = error_sum(mesh, rho, q, s, mask)
     return ((mag + magc + parab) / (jnp.pi * rho**2))[0]
 
 
@@ -193,8 +194,12 @@ def contour_integral(
         padding = total_capacity - state.roots.theta.shape[0]
         if padding:
             state = _expand_contour_state(state, padding)
+        # The squared-gap slope is private to refinement.
+        roots = state.roots._replace(
+            ghost_roots_distant=state.roots.ghost_roots_distant[:, :1]
+        )
         error = state.error._replace(mag=mag[None])
-        return mag, MagnificationInfo(trajectory_l, rho, s, q, state.roots, error)
+        return mag, MagnificationInfo(trajectory_l, rho, s, q, roots, error)
 
     def solve_layer(state, layer):
         # Python unrolls the static strategy. Only a full layer runs the next one.
@@ -265,7 +270,7 @@ def contour_init(
         coff, zeta_l, theta, s, m1, m2, jnp.arange(n_ite)
     )
 
-    buried_error = get_buried_error(ghost_roots_dis, sample_n) / jnp.pi / rho**2
+    buried_error = get_buried_error(ghost_roots_dis, sample_n, theta, rho)
 
     sort_flag = jnp.where(jnp.arange(n_ite) < inite, False, True)[
         :, None
@@ -296,14 +301,18 @@ def contour_init(
         )
     )
     node_partials = basic_partial(roots, theta, rho, q, s)
-    error_hist, magc, parab = error_sum(roots_State, rho, q, s, partials=node_partials)
+    error_hist, magc, parab, crossing_e4_peak = error_sum(
+        roots_State, rho, q, s, partials=node_partials
+    )
     mag = (mag + magc + parab) / (jnp.pi * rho**2)
     error_hist += buried_error
     mag_State = Error_State(
         mag, mag_no_diff_num, outloop, error_hist, epsilon, epsilon_rel
     )
 
-    return _ContourState(trajectory_l, rho, s, q, roots_State, mag_State, node_partials)
+    return _ContourState(
+        trajectory_l, rho, s, q, roots_State, mag_State, node_partials, crossing_e4_peak
+    )
 
 
 def cond_fun(carry):
@@ -316,24 +325,17 @@ def cond_fun(carry):
     epsilon = mag_State.epsilon
     epsilon_rel = mag_State.epsilon_rel
     mag = mag_State.mag
-    mag_no_diff_num = mag_State.mag_no_diff
     outloop = mag_State.outloop
     K = 2
     Max_array_length = jnp.shape(theta)[0]
     mini_interval = jnp.nanmin(jnp.abs(jnp.diff(theta, axis=0)))
     abs_mag_cond = jnp.nansum(error_hist) > epsilon
 
-    # abs_mag_cond2=(error_hist>epsilon/jnp.sqrt(sample_n/2)).any()
-    rel_mag_cond = (
-        (error_hist / jnp.abs(mag)) > (epsilon_rel / jnp.sqrt(sample_n / K))
-    ).any()  # this factor 1/2 is a tunable parameter to adjust the stopping condition, the larger the value, the more strict the stopping condition
-
-    # rel_mag_cond=(jnp.nansum(error_hist)>epsilon_rel*mag)[0]
-    # relmag_diff_cond=(jnp.abs((mag-maglast)/maglast)>1/2*epsilon_rel)[0]
-    # mag_diff_cond=(jnp.abs(mag-maglast)>1/2*epsilon)[0]
-
-    ## switch the different stopping condition: absolute error or relative error
-    ## to modify the stopping condition, you will also need to modify the add points method in the while_body_fun
+    local_rel = epsilon_rel / jnp.sqrt(sample_n / K)
+    rel_mag_cond = (error_hist / jnp.abs(mag) > local_rel).any()
+    # At crossings, a small total error can hide a poorly resolved gradient.
+    # Give ordinary e4 the same local budget used for inserting points.
+    refine_e4 = carry.crossing_e4_peak > jnp.abs(mag[0]) * local_rel
     # outloop is the number of loop whose add points have ambiguous parity or roots, in this situation we will delete this points and add outloop by 1,
     # if outloop is larger than the threshold we stop the while loop
 
@@ -341,8 +343,7 @@ def cond_fun(carry):
         rel_mag_cond
         & (mini_interval > 1e-14)
         & (outloop <= 2)
-        & abs_mag_cond
-        & (mag_no_diff_num < 4)
+        & (abs_mag_cond | refine_e4)
         & (sample_n < Max_array_length - 2)
     )
     # jax.debug.print('{}',mag)
@@ -352,7 +353,6 @@ def cond_fun(carry):
     # jax.debug.print('rel mag cond {}',rel_mag_cond)
     # jax.debug.print('mini interval {}',mini_interval)
     # jax.debug.print('outloop {}',outloop)
-    # jax.debug.print('mag no diff num {}',mag_no_diff_num)
     # jax.debug.print('Max array length {}',Max_array_length)
     # jax.debug.print('loop continue? {}',loop)
     # jax.debug.print('---------------------------------')
@@ -437,8 +437,7 @@ def while_body_fun(carry):
             s,
             q,
         )
-        buried_error = buried_error / jnp.pi / rho**2
-        mag_State_new = update_mag(
+        mag_State_new, crossing_e4_peak = update_mag(
             roots_State_new,
             mag_State,
             rho,
@@ -449,7 +448,10 @@ def while_body_fun(carry):
             node_partials,
         )
         return carrylast._replace(
-            roots=roots_State_new, error=mag_State_new, node_partials=node_partials
+            roots=roots_State_new,
+            error=mag_State_new,
+            node_partials=node_partials,
+            crossing_e4_peak=crossing_e4_peak,
         )
 
     def no_update_carry(carrylast):
@@ -488,12 +490,14 @@ def update_mag(
             )
         )
     )
-    error_hist, magc, parab = error_sum(roots_State, rho, q, s, partials=node_partials)
+    error_hist, magc, parab, crossing_e4_peak = error_sum(
+        roots_State, rho, q, s, partials=node_partials
+    )
     mag = (mag + magc + parab) / (jnp.pi * rho**2)
     add_mag_no_diff_num = (jnp.abs(mag - maglast) < 1 / 2 * epsilon).sum()
 
-    # if the consecutive mag is not changed, we add the mag_no_diff by 1, otherwise we reset the mag_no_diff,
-    # if the mag_no_diff is larger than 3, we stop the loop
+    # Small magnification changes can mask large gradient errors near a caustic.
+    # Keep the count for diagnostics only.
     mag_no_diff = jnp.where(add_mag_no_diff_num > 0, mag_State_last.mag_no_diff + 1, 0)
 
     error_hist += buried_error
@@ -505,4 +509,4 @@ def update_mag(
         epsilon,
         epsilon_rel,
     )
-    return mag_State
+    return mag_State, crossing_e4_peak

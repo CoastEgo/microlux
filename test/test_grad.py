@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import VBMicrolensing
 from matplotlib import gridspec
-from microlux import binary_mag, contour_integral, MagnificationInfo
+from microlux import binary_mag, contour_integral, MagnificationInfo, to_lowmass
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from scipy.optimize import approx_fprime
 from test_util import VBM_light_curve
@@ -41,8 +41,9 @@ def test_contour_source_curvature():
     "zeta, tol, strategy, counts, exceeded",
     [
         pytest.param(0.62 + 0.2j, 1.0, (30, 30, 60), (27,), False, id="initial"),
+        # A crossing that keeps the middle-layer mesh fixed under both FD steps.
         pytest.param(
-            0.7145553 + 0.2613920j, 1e-3, (30, 30, 60), range(31, 58), False, id="grow"
+            0.714 + 0.262j, 1e-3, (30, 30, 60), range(31, 58), False, id="grow"
         ),
         pytest.param(0.7145553 + 0.2613920j, 1e-3, (30,), (27,), True, id="rollback"),
     ],
@@ -94,6 +95,58 @@ def test_gradient_uses_selected_contour(zeta, tol, strategy, counts, exceeded):
     assert np.isfinite(references).all()
     np.testing.assert_allclose(references[0], references[1], rtol=1e-4, atol=1e-5)
     np.testing.assert_allclose(reverse, references[1], rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.fast
+def test_contour_gradient_after_magnification_plateau():
+    # Four small changes in magnification used to leave the gradient with
+    # the wrong sign near this pair of closely spaced caustic crossings.
+    rho = 0.002
+
+    def magnification(x):
+        mag, info = contour_integral(
+            x - 0.0036660215275389667j,
+            tol=0.01,
+            retol=1e-4,
+            rho=rho,
+            s=1.03,
+            q=0.22,
+            default_strategy=(30, 30, 60, 120),
+        )
+        return mag, info.error_state
+
+    grad, error = jax.grad(magnification, has_aux=True)(0.9759608081924669)
+    # VBMicrolensing central differences with steps of 1e-5 and 3e-6 in x/rho.
+    np.testing.assert_allclose(rho * grad, -47.0516, rtol=1e-2)
+    assert error.mag_no_diff > 4
+    assert not error.exceed_flag
+
+
+@pytest.mark.fast
+def test_separation_gradient_at_critical_connection():
+    # KB230598, epoch 6452. Hold the source fixed in the center-of-mass
+    # frame when varying the separation across s=1.
+    source = 0.06386235435811816 + 0.024265819422147165j
+    q = 10**-2.6
+
+    def magnification(log_s):
+        s = 10**log_s
+        mag, info = contour_integral(
+            to_lowmass(s, q, source),
+            tol=0.01,
+            retol=1e-4,
+            rho=10**-3.4,
+            s=s,
+            q=q,
+            default_strategy=(30, 30, 60, 120),
+        )
+        return mag, info.error_state.exceed_flag
+
+    grad, exceeded = jax.grad(magnification, has_aux=True)(0.0)
+    assert not exceeded
+    # VBMicrolensing central differences at steps 3e-7 and 1e-7 in log10(s).
+    # The absolute tolerance alone stops while peak ordinary e4 is still too large.
+    np.testing.assert_allclose(grad, 40723.381, rtol=1e-4)
 
 
 @pytest.mark.fast

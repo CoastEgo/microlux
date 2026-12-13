@@ -38,7 +38,8 @@ class Error_State(NamedTuple):
 
     Attributes:
         mag (jax.Array): Current magnification values.
-        mag_no_diff (int): The number of magnification values without sufficient difference.
+        mag_no_diff (int): Consecutive refinement steps with absolute magnification
+            changes below `epsilon / 2`. This count is diagnostic only.
         outloop (int): A integer flag indicating whether the iteration should be terminated.
         error_hist (jax.Array): The current error estimated in each sampling interval.
         epsilon (float): The absolute tolerance value.

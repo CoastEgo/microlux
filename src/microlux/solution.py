@@ -69,7 +69,7 @@ def add_points(add_idx, add_zeta, add_theta, roots_State, node_partials, rho, s,
     new_partials = basic_partial(add_roots, add_theta, rho, q, s)
     node_partials = jax.tree.map(insert_fun, node_partials, new_partials)
 
-    buried_error = get_buried_error(ghost_roots_dis, sample_n)
+    buried_error = get_buried_error(ghost_roots_dis, sample_n, theta, rho)
 
     # reorder the whole roots and parity
     indices_update, sort_flag = get_sorted_roots(
@@ -96,64 +96,56 @@ def add_points(add_idx, add_zeta, add_theta, roots_State, node_partials, rho, s,
     )
 
 
-def get_buried_error(ghost_roots_dis, sample_n):
-    """
-    get the error to avoid the buried images. proposed by the Bozza 2010. We modify the criterion to a more conservative one to avoid the burried images.
+# See notes/ghost-image-refinement.md for the slope and interval score derivations.
+def _ghost_pair(a, b, theta, s, m1, m2):
+    """Return the ghost separation G and d(G²)/dθ divided by the source radius."""
+    a1, b1 = 1 / (a - s), 1 / (b - s)
+    a2, b2 = 1 / a, 1 / b
+    p1, p2 = a1 * b1, a2 * b2
+    k = m1 * p1 + m2 * p2
 
-    """
-    n_ite = ghost_roots_dis.shape[0]
-    error_buried = jnp.zeros((n_ite, 1))
+    # Subtracting the paired lens equations gives conj(d) = k*d, |k| = 1.
+    # Project onto this direction before using a nearly cancelled difference.
+    gap = a - b
+    d = (gap + (gap * k).conj()) / 2
+    scale = d * k.conj()
+    # With J(z) = m1/(z-s)² + m2/z², A = J(a)/k = 1-x and B = J(b)/k = 1+y.
+    x = scale * (m1 * p1 * a1 + m2 * p2 * a2)
+    y = scale * (m1 * p1 * b1 + m2 * p2 * b2)
 
-    idx_j = jnp.arange(1, n_ite)
-    idx_i = jnp.roll(idx_j, shift=1)
-    idx_k = jnp.roll(idx_j, shift=-1)
+    # Evaluate 1 - A*conj(B) without subtracting nearly equal numbers at a
+    # cusp. The binary lens gives A*B - 1 = m1*m2*(s*p1*p2*d/k)².
+    product_excess = m1 * m2 * (s * p1 * p2 * scale) ** 2
+    det = (2 * x.imag * y.imag - product_excess.real) + 1j * (x + y + x * y.conj()).imag
 
-    idx_k = jnp.where(
-        idx_k == sample_n, 1, idx_k
-    )  # because the last point is the same as the first point 0=2pi
-    idx_i = jnp.where(idx_i == n_ite - 1, sample_n - 1, idx_i)
+    # Combine both root derivatives before dividing. The numerator of
+    # 2 Re[conj(d) (a' - b') / rho] inside Re is (1+A)t - conj((1+B)t).
+    t = d.conj() * (1j * jnp.exp(1j * theta))
+    numerator = 4j * t.imag - x * t - (y * t).conj()
+    singular = det == 0
+    slope = 2 * (numerator / jnp.where(singular, 1, det)).real
+    return jnp.stack((jnp.abs(gap), jnp.where(singular, jnp.nan, slope)), axis=-1)
 
-    Ghost_i = ghost_roots_dis[idx_i]
-    Ghost_j = ghost_roots_dis[idx_j]
-    Ghost_k = ghost_roots_dis[idx_k]
-    KInCaustic = jnp.isnan(Ghost_k)
-    IInCaustic = jnp.isnan(Ghost_i)
 
-    # only add points in one side same as the VBBL
-    add_item = jnp.where(
-        (
-            # ( (Ghost_i>Ghost_j)&(Ghost_k>Ghost_j)
-            # ((((Ghost_i-Ghost_j)/(theta[idx_i]-theta[idx_j])*(theta[idx_j]-theta[idx_k]))>Ghost_j)
-            (
-                (Ghost_i > 2 * Ghost_j)
-                | (
-                    (Ghost_i > 1.5 * Ghost_j) & (Ghost_k > Ghost_j)
-                )  # supplementary condition to avoid the burried images, 1.5 is a tunable parameter
-            )
-            & (~KInCaustic)
-        ),
-        (Ghost_i - Ghost_j) ** 2,
-        0,
-    )
+def get_buried_error(ghost, sample_n, theta, rho):
+    """Return a dimensionless refinement score per interval, indexed by its right end."""
+    gap, slope = ghost.T
+    low = jnp.minimum(gap[:-1], gap[1:]) ** 2
+    valid = (jnp.arange(len(low)) < sample_n - 1) & jnp.isfinite(low)
 
-    error_buried = error_buried.at[idx_k].add(add_item)
+    # For a quadratic H = G² dipping inside the interval, the midpoint lies
+    # h*(H'_R - H'_L)/8 below the chord, even when both gaps are equal.
+    turns = (slope[:-1] < 0) & (slope[1:] > 0)
+    dip = jnp.diff(theta[:, 0]) * rho * jnp.diff(slope) / 8
+    change = jnp.maximum(jnp.diff(gap) ** 2, jnp.where(turns, dip, 0.0))
 
-    add_item = jnp.where(
-        (
-            # ( (Ghost_i>Ghost_j)&(Ghost_k>Ghost_j)
-            # ((Ghost_j<((Ghost_k-Ghost_j)/(theta[idx_k]-theta[idx_j])*(theta[idx_j]-theta[idx_i])))
-            (
-                (2 * Ghost_j < Ghost_k)
-                | ((1.5 * Ghost_j < Ghost_k) & (Ghost_i > Ghost_j))  # same as above
-            )
-            & (~IInCaustic)
-        ),
-        (Ghost_k - Ghost_j) ** 2,
-        0,
-    )
-    error_buried = error_buried.at[idx_j].add(add_item)
-
-    return error_buried
+    # A gap ratio above 1.5 or a comparable dip triggers refinement. A merged
+    # pair or undefined slope warrants the maximum score on a valid interval.
+    finite = jnp.isfinite(slope)
+    saturated = (change >= 4 * low) | ~(finite[:-1] & finite[1:])
+    weight = change / jnp.where(saturated, 1.0, 4 * low)
+    score = jnp.where(saturated, 1.0, jnp.where(change > low / 4, weight, 0.0))
+    return jnp.pad(jnp.where(valid, score, 0.0)[:, None], ((1, 0), (0, 0)))
 
 
 @partial(jax.jit, static_argnames=("max_unsorted_num",))
@@ -234,10 +226,11 @@ def get_real_roots(coff, zeta_l, theta, s, m1, m2, add_idx):
     full_value = jnp.where(three_roots_cond, True, False)
     cond = cond.at[iterator[:, None], sort_idx[:, 3:]].set(full_value[:, None])
 
-    ghost_roots_dis = jnp.abs(
-        roots[iterator, sort_idx[:, 3]] - roots[iterator, sort_idx[:, 4]]
-    )
-    ghost_roots_dis = jnp.where(three_roots_cond, ghost_roots_dis, jnp.nan)[:, None]
+    # Keep the slope beside the gap through insertion, deletion and expansion.
+    pair = roots[iterator[:, None], sort_idx[:, 3:]]
+    a, b = jnp.where(three_roots_cond[:, None], pair, 1j).T
+    ghost = _ghost_pair(a, b, theta[:, 0], s, m1, m2)
+    ghost_roots_dis = jnp.where(three_roots_cond[:, None], ghost, jnp.nan)
 
     # find the wrong parity and fix it
     nan_num = cond.sum(axis=1)  ##对于没有采样到的位置也是0
