@@ -2,8 +2,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from microlux.basic_function import get_parity, get_poly_coff
 from microlux.linear_sum_assignment import find_nearest
-from microlux.solution import get_sorted_roots
+from microlux.solution import get_real_roots, get_sorted_roots
 from scipy.optimize import linear_sum_assignment
 
 
@@ -59,6 +60,23 @@ def test_image_matching_resolves_small_gap_with_nan_padding():
 
 
 @pytest.mark.fast
+def test_parity_repair_preserves_last_row_of_full_batch(monkeypatch):
+    # Only the three-image row needs repair. The last row has five real images.
+    s, m1, m2 = 0.9, 5 / 6, 1 / 6
+    zeta = jnp.array([[1.5 + 0.2j], [0.75 + 0.05j]])
+    theta = jnp.array([[0.0], [jnp.pi]])
+
+    def flip_first_row(*args):
+        return get_parity(*args).at[0].multiply(-1)
+
+    monkeypatch.setattr("microlux.solution.get_parity", flip_first_row)
+    roots, parity, *_ = get_real_roots(
+        get_poly_coff(zeta, s, m2), zeta, theta, s, m1, m2, jnp.array([1, 2])
+    )
+    np.testing.assert_array_equal(parity, get_parity(roots, s, m1, m2))
+
+
+@pytest.mark.fast
 def test_image_sorting_composes_multiple_boundaries():
     roots = np.tile(np.array([20, 30, 0, 4, 10], dtype=complex), (12, 1))
     phase = np.exp(1j * np.arange(1, 4) * np.pi / 4)
@@ -81,6 +99,22 @@ def test_image_sorting_composes_multiple_boundaries():
     expected[9:] = [0, 1, 4, 2, 3]
     # The trailing padding row has no physical image labels.
     np.testing.assert_array_equal(columns[:-1], expected)
+    np.testing.assert_array_equal(sorted_flags, np.ones_like(flags))
+
+
+@pytest.mark.fast
+def test_image_sorting_fills_both_index_arrays():
+    # Two isolated insertions fill both the new-row and boundary lists exactly.
+    expected = np.tile(np.array([0, 1, 2, 3, 4], dtype=complex), (5, 1))
+    roots = expected.copy()
+    roots[1, [0, 1]] = roots[1, [1, 0]]
+    roots[3, [2, 3]] = roots[3, [3, 2]]
+    roots[4, [3, 4]] = roots[4, [4, 3]]
+    parity = np.tile([1.0, 1.0, -1.0, -1.0, -1.0], (5, 1))
+    flags = np.array([True, False, True, False, True])[:, None]
+
+    columns, sorted_flags = get_sorted_roots(roots, parity, flags, max_unsorted_num=2)
+    np.testing.assert_array_equal(np.take_along_axis(roots, columns, axis=1), expected)
     np.testing.assert_array_equal(sorted_flags, np.ones_like(flags))
 
 
