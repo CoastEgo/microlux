@@ -98,6 +98,31 @@ def test_gradient_uses_selected_contour(zeta, tol, strategy, counts, exceeded):
 
 
 @pytest.mark.fast
+def test_contour_gradient_after_magnification_plateau():
+    # Four small changes in magnification used to leave the gradient with
+    # the wrong sign near this pair of closely spaced caustic crossings.
+    rho = 0.002
+
+    def magnification(x):
+        mag, info = contour_integral(
+            x - 0.0036660215275389667j,
+            tol=0.01,
+            retol=1e-4,
+            rho=rho,
+            s=1.03,
+            q=0.22,
+            default_strategy=(30, 30, 60, 120),
+        )
+        return mag, info.error_state
+
+    grad, error = jax.grad(magnification, has_aux=True)(0.9759608081924669)
+    # VBMicrolensing central differences with steps of 1e-5 and 3e-6 in x/rho.
+    np.testing.assert_allclose(rho * grad, -47.0516, rtol=1e-2)
+    assert error.mag_no_diff > 4
+    assert not error.exceed_flag
+
+
+@pytest.mark.fast
 def test_gradients_near_caustic_without_crossing():
     # These source boundaries have no image creation/destruction. Gating e4 on
     # crossing nevertheless left t0 and alpha derivatives with the wrong sign.

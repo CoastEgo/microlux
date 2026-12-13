@@ -320,7 +320,6 @@ def cond_fun(carry):
     epsilon = mag_State.epsilon
     epsilon_rel = mag_State.epsilon_rel
     mag = mag_State.mag
-    mag_no_diff_num = mag_State.mag_no_diff
     outloop = mag_State.outloop
     K = 2
     Max_array_length = jnp.shape(theta)[0]
@@ -346,7 +345,6 @@ def cond_fun(carry):
         & (mini_interval > 1e-14)
         & (outloop <= 2)
         & abs_mag_cond
-        & (mag_no_diff_num < 4)
         & (sample_n < Max_array_length - 2)
     )
     # jax.debug.print('{}',mag)
@@ -356,7 +354,6 @@ def cond_fun(carry):
     # jax.debug.print('rel mag cond {}',rel_mag_cond)
     # jax.debug.print('mini interval {}',mini_interval)
     # jax.debug.print('outloop {}',outloop)
-    # jax.debug.print('mag no diff num {}',mag_no_diff_num)
     # jax.debug.print('Max array length {}',Max_array_length)
     # jax.debug.print('loop continue? {}',loop)
     # jax.debug.print('---------------------------------')
@@ -495,8 +492,8 @@ def update_mag(
     mag = (mag + magc + parab) / (jnp.pi * rho**2)
     add_mag_no_diff_num = (jnp.abs(mag - maglast) < 1 / 2 * epsilon).sum()
 
-    # if the consecutive mag is not changed, we add the mag_no_diff by 1, otherwise we reset the mag_no_diff,
-    # if the mag_no_diff is larger than 3, we stop the loop
+    # Small magnification changes can mask large gradient errors near a caustic.
+    # Keep the count for diagnostics only.
     mag_no_diff = jnp.where(add_mag_no_diff_num > 0, mag_State_last.mag_no_diff + 1, 0)
 
     error_hist += buried_error
