@@ -261,19 +261,25 @@ def Aberth_Ehrlich(
     Returns:
         roots: The roots of the polynomial equation.
     """
-    derp = jnp.polyder(coff)
-    mask = 1 - jnp.eye(roots.shape[0])
     # alpha = jnp.abs(coff)*((2*jnp.sqrt(2))*1j+1)
 
     def loop_body(carry):
         roots, coff, cond, ratio_old, n_iter = carry
         # h = jnp.polyval(coff, roots)
         # b = jnp.polyval(alpha, jnp.abs(roots))
-        ratio = jnp.polyval(coff, roots) / jnp.polyval(derp, roots)
+        p = dp = coff[0]
+        for i in range(1, coff.shape[0] - 1):
+            p = p * roots + coff[i]
+            dp = dp * roots + p
+        ratio = (p * roots + coff[-1]) / dp
 
-        sum_term = jnp.nansum(mask * 1 / (roots - roots[:, None]), axis=0)
+        diff = roots - roots[:, None]
+        zero = diff == 0
+        safe_diff = jnp.where(zero, 1.0, diff)
+        # A singular Newton step at one root must not contaminate the others.
+        sum_term = jnp.nansum(jnp.where(zero, 0.0, 1.0 / safe_diff), axis=0)
         w = ratio / (1 - (ratio * sum_term))
-        cond = jnp.abs(w) > 2e-14
+        cond = w.real * w.real + w.imag * w.imag > (2e-14) ** 2
         # cond = jnp.abs(h) > 1e-15*b
         roots -= w
         return (roots, coff, cond, ratio, n_iter + 1)
