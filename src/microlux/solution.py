@@ -247,6 +247,27 @@ def get_real_roots(coff, zeta_l, theta, s, m1, m2, add_idx):
     bad_parities_cond = parity_sum != -1
     outloop = 0
 
+    # Near a critical curve a small quintic residual can still leave large
+    # errors in the lens Jacobian. Polish only the selected physical images.
+    critical = (~cond) & (get_parity_error(roots, s, m1, m2) < 1e-3)
+
+    def polish(w):
+        # Mask before division: a rejected NaN can still poison the reverse pass.
+        z = jnp.where(critical, w, 2j)
+        source = jnp.where(critical, zeta_l, 0.0)
+        c = jnp.conj(z)
+        k = m1 / (c - s) ** 2 + m2 / c**2
+        det = 1 - jnp.abs(k) ** 2
+        active = critical & (det != 0)
+        residual = z - m1 / (c - s) - m2 / c - source
+        step = (residual - k * jnp.conj(residual)) / jnp.where(active, det, 1.0)
+        candidate = z - step
+        better = verify(source, candidate, s, m1, m2) < error
+        same_parity = get_parity(candidate, s, m1, m2) == real_parity
+        return jnp.where(active & better & same_parity, candidate, w)
+
+    real_roots = lax.cond(critical.any(), polish, lambda w: w, real_roots)
+
     # delete the remaining wrong roots/parity
     carry = lax.cond(
         (bad_parities_cond & bad_roots_cond & mask).any(),

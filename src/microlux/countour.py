@@ -398,11 +398,19 @@ def while_body_fun(carry):
     # zerot_counts = jnp.sum(idx==0)
     # idx = jnp.roll(idx,-zerot_counts)
 
-    idx = jnp.where(
-        (error_hist / jnp.abs(mag)) > (epsilon_rel / jnp.sqrt(sample_n / K)),
-        size=Max_index_length,
-        fill_value=-1,
-    )[0]
+    wanted = (error_hist / jnp.abs(mag)) > (epsilon_rel / jnp.sqrt(sample_n / K))
+
+    def prioritize():
+        # Select exactly K intervals even when several errors tie at the cutoff.
+        score = jnp.where(wanted[:, 0], error_hist[:, 0], -jnp.inf)
+        indices = lax.top_k(score, Max_index_length)[1]
+        return jnp.sort(indices).astype(jnp.int_)
+
+    idx = lax.cond(
+        jnp.sum(wanted) > Max_index_length,
+        prioritize,
+        lambda: jnp.where(wanted, size=Max_index_length, fill_value=-1)[0],
+    )
 
     add_number = jnp.ceil(
         (error_hist[idx] / jnp.abs(mag) / epsilon_rel * jnp.sqrt(sample_n / K)) ** 0.2
