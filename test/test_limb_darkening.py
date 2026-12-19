@@ -12,7 +12,7 @@ def test_limb_darkening_reports_inner_annulus_overflow():
     # An inner annulus exhausts its contour capacity while the outermost fits.
     trajectory = jnp.array([-0.007066376784505021 - 0.00021974509502707267j])
     s, q, rho = 1.0, 0.01, 0.001
-    strategy = (30, 30, 60, 120, 240, 480)
+    strategy = (30, 30, 60, 120, 240)
     radius = rho * jnp.sqrt(jnp.arange(1, 11) / 10)
     flags = []
     for r in radius:

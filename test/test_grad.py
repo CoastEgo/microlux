@@ -6,6 +6,8 @@ import pytest
 import VBMicrolensing
 from matplotlib import gridspec
 from microlux import binary_mag, contour_integral, MagnificationInfo, to_lowmass
+from microlux.basic_function import get_poly_coff, get_zeta_l
+from microlux.solution import get_real_roots
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from scipy.optimize import approx_fprime
 from test_util import VBM_light_curve
@@ -120,6 +122,51 @@ def test_contour_gradient_after_magnification_plateau():
     np.testing.assert_allclose(rho * grad, -47.0516, rtol=1e-2)
     assert error.mag_no_diff > 4
     assert not error.exceed_flag
+
+
+@pytest.mark.fast
+def test_newton_reverse_gradient_with_ghost_images():
+    # A near-critical image triggers polishing on a batch with three-image rows.
+    theta = jnp.linspace(0.0, 2 * jnp.pi, 27)[:, None]
+
+    def root_sum(params):
+        x, y, rho, s, q = params
+        zeta = get_zeta_l(rho, to_lowmass(s, q, x + 1j * y), theta)
+        m1, m2 = 1 / (1 + q), q / (1 + q)
+        coeff = get_poly_coff(zeta, s, m2)
+        roots = get_real_roots(
+            coeff, zeta, theta, s, m1, m2, jnp.arange(theta.shape[0])
+        )[0]
+        return jnp.nansum(roots.real), jnp.isfinite(roots).sum(axis=1)
+
+    params = jnp.array([0.37338797978027, 0.0, 0.01, 0.9, 0.2])
+    grad, counts = jax.jit(jax.grad(root_sum, has_aux=True))(params)
+    assert np.any(counts == 3) and np.any(counts == 5)
+    assert np.isfinite(grad).all()
+
+
+@pytest.mark.fast
+def test_transverse_gradient_near_axial_cusp():
+    # The limb misses the axial cusp by 1e-4 source radii. Reflection
+    # symmetry makes magnification even in y despite the nearby folds.
+    s, q = 0.9, 0.2
+
+    def magnification(y):
+        source = 0.37338797978027 + 1j * y
+        mag, info = contour_integral(
+            to_lowmass(s, q, source),
+            tol=0.01,
+            retol=0.001,
+            rho=0.01,
+            s=s,
+            q=q,
+            default_strategy=(30, 30, 60, 120, 240),
+        )
+        return mag, info.error_state.exceed_flag
+
+    grad, exceeded = jax.grad(magnification, has_aux=True)(0.0)
+    assert not exceeded
+    np.testing.assert_allclose(grad, 0.0, atol=1e-4)
 
 
 @pytest.mark.fast

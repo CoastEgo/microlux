@@ -24,6 +24,31 @@ def assert_cached_partials(state):
 
 
 @pytest.mark.fast
+@pytest.mark.parametrize(
+    "scores",
+    [
+        [2, 8, 3, 6, 4, 9, 5, 7],
+        # Four ties at the cutoff must not displace the last, largest error.
+        [2, 5, 3, 5, 4, 5, 5, 9],
+    ],
+)
+def test_refinement_prioritizes_largest_errors_in_angular_order(scores):
+    state = contour_init(0.01, 0.9, 0.2, 2.0 + 0.5j, 0.01, inite=9, n_ite=20)
+    # All eight intervals exceed the threshold, but this layer can select four.
+    budget = state.error.mag[0] * state.error.epsilon_rel / jnp.sqrt(9 / 2)
+    errors = jnp.array(scores) * budget
+    hist = jnp.zeros_like(state.error.error_hist).at[1:9, 0].set(errors)
+    state = state._replace(error=state.error._replace(error_hist=hist))
+
+    refined, _ = jax.jit(while_body_fun)((state, state))
+    angles = np.asarray(refined.roots.theta[: refined.roots.sample_num, 0])
+    assert np.all(np.diff(angles) > 0)
+    original = np.searchsorted(angles, state.roots.theta[:9, 0])
+    np.testing.assert_array_equal(np.diff(original) > 1, [False, True] * 4)
+    assert_cached_partials(refined)
+
+
+@pytest.mark.fast
 def test_node_cache_follows_growth_and_capacity_rollback():
     rho, s, q, zeta = 0.01, 0.9, 0.2, 0.7145553 + 0.2613920j
     initial = contour_init(rho, s, q, zeta, 1e-3, 1e-3, inite=27, n_ite=30)
