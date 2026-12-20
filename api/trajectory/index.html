@@ -381,7 +381,7 @@
   <span class="md-ellipsis">
     
   
-    Magnification Model
+    Magnification and Astrometry
   
 
     
@@ -663,6 +663,7 @@
 
 <h1 id="trajectory">Trajectory<a class="headerlink" href="#trajectory" title="Permanent link">¤</a></h1>
 <p>Trajectory utilities for building source tracks in the center-of-mass frame, with independently optional annual parallax and circular orbital motion.</p>
+<p>Use <code>TrajectoryModel.astrometric_geometry</code> to rotate a <a href="../model/#microlux.extended_astrometry">centroid shift</a> to north and east.</p>
 <h1 id="classes">Classes<a class="headerlink" href="#classes" title="Permanent link">¤</a></h1>
 
 
@@ -854,9 +855,11 @@ following the VBM trajectory convention.</p>
               (<code><span title="jax.numpy.ndarray">ndarray</span> | None</code>)
           –
           <div class="doc-md-description">
-            <p>Observer displacement in AU projected on
-the sky plane in (North, East), shape <code>(N, 2)</code>. If <code>None</code>, parallax
-correction is disabled.</p>
+            <p>Earth's position extrapolated linearly
+from the parallax reference epoch minus the observer's position,
+projected onto (North, East) in AU, shape <code>(N, 2)</code>. For a satellite,
+subtract its Earth-relative position from the annual <code>delta_s</code>.
+If <code>None</code>, parallax correction is disabled.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -975,6 +978,100 @@ optimizer or sampler, since this forward model does not impose it.
 Derivatives in the floored region or across the branch boundary
 follow the numerical guard; avoid those regions for inference and
 Fisher calculations.</p>
+</details>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="microlux.trajectory.TrajectoryModel.astrometric_geometry" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">astrometric_geometry</span><span class="p">(</span><span class="n">params</span><span class="p">:</span> <span class="n">TrajectoryParameters</span> <span class="o">|</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">mu_rel_pa_rad</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span></code>
+
+<a href="#microlux.trajectory.TrajectoryModel.astrometric_geometry" class="headerlink" title="Permanent link">¤</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the trajectory, separation and rotation to North + i East.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>params</code></b>
+              (<code><a class="autorefs autorefs-internal" title="TrajectoryParameters (microlux.trajectory.TrajectoryParameters)" href="#microlux.trajectory.TrajectoryParameters">TrajectoryParameters</a> | <span title="array">array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Same parameters and reference
+epochs as <code>calculate_trajectory</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>mu_rel_pa_rad</code></b>
+              (<code><span title="float">float</span> | <span title="jax.Array">Array</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Position angle of the lens
+motion relative to the source, in radians east of north.
+Required when parallax is disabled. With parallax enabled,
+a nonzero parallax vector takes precedence over this angle.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+<b><code>trajectory</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
+          <div class="doc-md-description">
+            <p>Complex source positions in the instantaneous
+binary-axis center-of-mass frame, shape <code>(N,)</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<b><code>separation</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
+          <div class="doc-md-description">
+            <p>Projected binary separations, shape <code>(N,)</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<b><code>rotation</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
+          <div class="doc-md-description">
+            <p>Complex unit factors, shape <code>(N,)</code>. Multiply
+the centroid shift by <code>rotation</code> to obtain north (real) and
+east (imaginary) components. This includes any orbital rotation.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code><span title="ValueError">ValueError</span></code>
+            –
+          <div class="doc-md-description">
+            <p>If parallax is disabled and <code>mu_rel_pa_rad</code> is omitted.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<details class="notes" open>
+  <summary>Notes</summary>
+  <p>The parallax direction uses the geocentric reference epoch of
+<code>delta_s</code>. If parallax is enabled but the vector is zero, the
+rotation is NaN unless <code>mu_rel_pa_rad</code> is supplied. The direction
+has no derivative with respect to parallax at zero.</p>
 </details>
 
     </div>

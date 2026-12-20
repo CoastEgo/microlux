@@ -396,6 +396,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#example-4-astrometric-centroid-shift" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Example 4: Astrometric Centroid Shift
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -472,7 +483,7 @@
   <span class="md-ellipsis">
     
   
-    Magnification Model
+    Magnification and Astrometry
   
 
     
@@ -743,7 +754,7 @@
 
 
 <h1 id="quick-start-guide">Quick Start Guide<a class="headerlink" href="#quick-start-guide" title="Permanent link">¤</a></h1>
-<p>Calculate binary-lens magnification, then add annual parallax or orbital motion.</p>
+<p>Calculate binary-lens magnification and centroid shifts, with optional annual parallax and orbital motion.</p>
 <h2 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">¤</a></h2>
 <p>Install microlux:</p>
 <div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>microlux
@@ -840,6 +851,25 @@ pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </s
 <p><code>trajectory</code> and <code>separation</code> are arrays of shape <code>(N,)</code>, giving the source
 position and lens separation at each observation. Pass both to
 <code>extended_light_curve</code>; without orbital motion, separation is constant.</p>
+<h2 id="example-4-astrometric-centroid-shift">Example 4: Astrometric Centroid Shift<a class="headerlink" href="#example-4-astrometric-centroid-shift" title="Permanent link">¤</a></h2>
+<p>Without parallax, specify the position angle of the lens motion relative to
+the source in radians east of north.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">jax.numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">jnp</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">microlux</span><span class="w"> </span><span class="kn">import</span> <span class="n">TrajectoryParameters</span><span class="p">,</span> <span class="n">extended_astrometry</span><span class="p">,</span> <span class="n">get_trajectory_model</span>
+
+<span class="n">times</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="o">-</span><span class="mf">20.0</span><span class="p">,</span> <span class="mf">20.0</span><span class="p">,</span> <span class="mi">101</span><span class="p">)</span>
+<span class="n">model</span> <span class="o">=</span> <span class="n">get_trajectory_model</span><span class="p">(</span><span class="n">times</span><span class="p">)</span>
+<span class="n">params</span> <span class="o">=</span> <span class="n">TrajectoryParameters</span><span class="p">(</span>
+    <span class="n">t0</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">u0</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span> <span class="n">tE</span><span class="o">=</span><span class="mf">25.0</span><span class="p">,</span> <span class="n">rho</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">alpha_rad</span><span class="o">=</span><span class="mf">0.6</span><span class="p">,</span> <span class="n">s</span><span class="o">=</span><span class="mf">1.2</span><span class="p">,</span> <span class="n">q</span><span class="o">=</span><span class="mf">0.3</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="n">trajectory</span><span class="p">,</span> <span class="n">separation</span><span class="p">,</span> <span class="n">rotation</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">astrometric_geometry</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">mu_rel_pa_rad</span><span class="o">=</span><span class="mf">0.8</span><span class="p">)</span>
+<span class="n">mag</span><span class="p">,</span> <span class="n">shift</span> <span class="o">=</span> <span class="n">extended_astrometry</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">separation</span><span class="p">,</span> <span class="n">params</span><span class="o">.</span><span class="n">q</span><span class="p">,</span> <span class="n">params</span><span class="o">.</span><span class="n">rho</span><span class="p">)</span>
+
+<span class="n">theta_E_mas</span> <span class="o">=</span> <span class="mf">0.5</span>
+<span class="n">offset_mas</span> <span class="o">=</span> <span class="n">theta_E_mas</span> <span class="o">*</span> <span class="n">rotation</span> <span class="o">*</span> <span class="n">shift</span>
+<span class="n">north_mas</span><span class="p">,</span> <span class="n">east_mas</span> <span class="o">=</span> <span class="n">offset_mas</span><span class="o">.</span><span class="n">real</span><span class="p">,</span> <span class="n">offset_mas</span><span class="o">.</span><span class="n">imag</span>
+</code></pre></div>
+<p>For a point source, use <a href="../api/model/#microlux.point_astrometry"><code>point_astrometry(trajectory, separation, params.q)</code></a>.</p>
 
 
 

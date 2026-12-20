@@ -29,7 +29,7 @@
     
     
       
-        <title>Magnification Model - microlux</title>
+        <title>Magnification and Astrometry - microlux</title>
       
     
     
@@ -84,7 +84,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#magnification-model" class="md-skip">
+        <a href="#magnification-and-astrometry" class="md-skip">
           Skip to content
         </a>
       
@@ -119,7 +119,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Magnification Model
+              Magnification and Astrometry
             
           </span>
         </div>
@@ -390,7 +390,7 @@
   <span class="md-ellipsis">
     
   
-    Magnification Model
+    Magnification and Astrometry
   
 
     
@@ -408,7 +408,7 @@
   <span class="md-ellipsis">
     
   
-    Magnification Model
+    Magnification and Astrometry
   
 
     
@@ -471,6 +471,28 @@
     <span class="md-ellipsis">
       
         contour_integral
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#microlux.point_astrometry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        point_astrometry
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#microlux.extended_astrometry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        extended_astrometry
       
     </span>
   </a>
@@ -742,7 +764,7 @@
   
 
 
-<h1 id="magnification-model">Magnification Model<a class="headerlink" href="#magnification-model" title="Permanent link">¤</a></h1>
+<h1 id="magnification-and-astrometry">Magnification and Astrometry<a class="headerlink" href="#magnification-and-astrometry" title="Permanent link">¤</a></h1>
 <p>Light curve for the binary lens with adaptive contour integration and point source approximation.
 </p>
 
@@ -1202,6 +1224,271 @@ For example, if the default_strategy is (60, 80, 150), the array length in each 
         <p>If the contour capacity is exhausted, <code>info.error_state.exceed_flag</code> is True and the requested
 tolerance may be unmet. Increase <code>default_strategy</code> and recompute to allow further refinement.</p>
 
+
+    </div>
+
+</div><hr />
+<p>Point-source magnification and centroid shift.
+</p>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="microlux.point_astrometry" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">point_astrometry</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">)</span></code>
+
+<a href="#microlux.point_astrometry" class="headerlink" title="Permanent link">¤</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+        <p>Compute point-source magnification and unresolved image centroid shift.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>trajectory</code></b>
+              (<code><span title="jax.Array">Array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Complex source positions of shape <code>(N,)</code> in the
+instantaneous binary-axis frame, relative to the lens center of mass.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>s</code></b>
+              (<code><span title="float">float</span> | <span title="jax.Array">Array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Projected binary separation in Einstein radii,
+scalar or shape <code>(N,)</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>q</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Positive secondary-to-primary mass ratio, including <code>q &gt; 1</code>.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+<b><code>magnification</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
+          <div class="doc-md-description">
+            <p>Total unsigned magnification, shape <code>(N,)</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<b><code>shift</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
+          <div class="doc-md-description">
+            <p>Flux-weighted image centroid minus the unlensed
+source position, in Einstein radii. The complex array has the
+same shape and orientation as <code>trajectory</code>.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<details class="notes" open>
+  <summary>Notes</summary>
+  <p>The shift excludes light from the lenses and unrelated blends.
+For sky offsets, multiply by the angular Einstein radius and the
+rotation from <a class="autorefs autorefs-internal" href="../trajectory/#microlux.trajectory.TrajectoryModel.astrometric_geometry"><code>TrajectoryModel.astrometric_geometry</code></a>.</p>
+<p>Point-source magnification diverges at caustics, where derivatives
+can be singular. The root solver can miss images for consecutive
+positions exactly on the binary axis or fail at a lens position.</p>
+</details>
+
+    </div>
+
+</div><hr />
+<p>Finite-source magnification and centroid shift.
+</p>
+
+
+<div class="doc doc-object doc-function">
+
+
+<h2 id="microlux.extended_astrometry" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_astrometry</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">default_strategy</span><span class="o">=</span><span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">180</span><span class="p">,</span> <span class="mi">460</span><span class="p">,</span> <span class="mi">1300</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">point_source_tol</span><span class="o">=</span><span class="mf">0.0001</span><span class="p">,</span> <span class="n">return_info</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span></code>
+
+<a href="#microlux.extended_astrometry" class="headerlink" title="Permanent link">¤</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+        <p>Compute magnification and centroid shift for a source of finite radius.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>trajectory</code></b>
+              (<code><span title="jax.Array">Array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Complex source centers of shape <code>(N,)</code> in the
+instantaneous binary-axis frame relative to the lens center of mass.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>s</code></b>
+              (<code><span title="float">float</span> | <span title="jax.Array">Array</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Positive projected separation in Einstein radii,
+scalar or shape <code>(N,)</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>q</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Positive secondary-to-primary mass ratio, including <code>q &gt; 1</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>rho</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Positive source radius in Einstein radii.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tol</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.0002</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Absolute magnification tolerance.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>retol</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.0002</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Relative magnification tolerance.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>default_strategy</code></b>
+              (<code><span title="tuple">tuple</span></code>, default:
+                  <code>(60, 180, 460, 1300)</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Successive contour capacity increments.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>point_source_tol</code></b>
+              (<code><span title="float">float</span> | None</code>, default:
+                  <code>0.0001</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Target absolute centroid error in
+Einstein radii for the point-source approximation only. Set to
+<code>None</code> to integrate every disk. Defaults to <code>1e-4</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>return_info</code></b>
+              (<code><span title="bool">bool</span></code>, default:
+                  <code>False</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Include per-epoch contour diagnostics.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>limb_darkening</code></b>
+              (<code><span title="microlux.limb_darkening.AbstractLimbDarkening">AbstractLimbDarkening</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Radial brightness model.
+The default is a uniform disk.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_annuli</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>10</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Number of equal-area annuli for limb darkening.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Returns:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+<b><code>magnification</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
+          <div class="doc-md-description">
+            <p>Total unsigned magnification, shape <code>(N,)</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<b><code>shift</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
+          <div class="doc-md-description">
+            <p>Complex image centroid minus the unlensed source
+center in Einstein radii, in the input frame, shape <code>(N,)</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+<b><code>info</code></b> (              <code><a class="autorefs autorefs-internal" title="MagnificationInfo (microlux.utils.MagnificationInfo)" href="../utils/#microlux.MagnificationInfo">MagnificationInfo</a></code>
+)          –
+          <div class="doc-md-description">
+            <p>Only returned with <code>return_info=True</code>.
+<code>info.roots_state.sample_num == 0</code> identifies point-source epochs.
+Disk diagnostics describe the outer contour. Check
+<code>info.error_state.exceed_flag</code> for overflow in any annulus.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<details class="notes" open>
+  <summary>Notes</summary>
+  <p>Both outputs use the same approximation at each epoch. The switch
+uses <code>min(tol, point_source_tol / (50 * rho))</code>, an empirical threshold
+based on <a href="https://arxiv.org/abs/2011.04780">Bozza et al. (2021), Eq. 31</a>.
+Only the magnification criteria drive contour refinement. None of
+these tolerances bounds the error in the shift or its derivatives.</p>
+<p>Autodiff holds the branch and mesh fixed. Point-source epochs have
+zero derivative with respect to <code>rho</code>. To check gradients, set
+<code>point_source_tol=None</code>, tighten <code>tol</code> and <code>retol</code>, and check
+<code>exceed_flag</code>. Increase <code>default_strategy</code> if capacity is exhausted.
+For limb darkening, also check convergence with <code>n_annuli</code>.
+Derivatives may be singular at caustic contact.</p>
+<p>As in <a class="autorefs autorefs-internal" href="#microlux.point_astrometry"><code>microlux.point_astrometry</code></a>, the shift excludes lens and
+blend light. Automatic switching solves for images at the source
+center before selecting a branch, so the same root solver limitations
+apply. A contour sample exactly at a lens can also give invalid results.</p>
+</details>
 
     </div>
 
