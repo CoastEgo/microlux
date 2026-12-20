@@ -7,11 +7,13 @@ import numpy as np
 from jax import lax
 
 from .basic_function import (
+    point_image_weights,
     Quadrupole_test,
+    refine_gradient,
     to_lowmass,
     verify,
 )
-from .countour import contour_integral
+from .countour import _contour_integral, contour_integral
 from .limb_darkening import AbstractLimbDarkening, LinearLimbDarkening
 from .polynomial_solver import get_point_roots
 from .solution import get_poly_coff
@@ -25,7 +27,6 @@ from .utils import (
 jax.config.update("jax_enable_x64", True)
 
 
-# @partial(jax.jit,static_argnames=['return_num'])
 def point_light_curve(trajectory, s, q, rho, tol, return_num: bool = False):
     """
     Calculate the point source light curve.
@@ -52,7 +53,15 @@ def point_light_curve(trajectory, s, q, rho, tol, return_num: bool = False):
 
     A tuple `(magnification, cond)`, or `(magnification, cond, image_count)` if `return_num=True`.
     """
+    s, q, zeta_l, z_l, mask = _point_images(trajectory, s, q)
+    cond, mag = Quadrupole_test(rho, s, q, zeta_l, z_l, mask, tol)
+    if return_num:
+        return mag, cond, mask.sum(axis=1)
+    return mag, cond
 
+
+def _point_images(trajectory, s, q):
+    """Solve in the low-mass frame and identify the physical image roots."""
     # Exchange mass labels via a pi rotation of the complete COM trajectory.
     swap = q > 1.0
     trajectory = jnp.where(swap, -trajectory, trajectory)
@@ -85,11 +94,48 @@ def point_light_curve(trajectory, s, q, rho, tol, return_num: bool = False):
     full_value = jnp.where(three_roots_cond, False, True)
     mask = mask.at[iterator[:, None], sort_idx[:, 3:]].set(full_value[:, None])
 
-    cond, mag = Quadrupole_test(rho, s, q, zeta_l, z_l, mask, tol)
-    if return_num:
-        return mag, cond, mask.sum(axis=1)
-    else:
-        return mag, cond
+    return s, q, zeta_l, z_l, mask
+
+
+@jax.jit
+def point_astrometry(trajectory, s, q):
+    """Compute point-source magnification and unresolved image centroid shift.
+
+    Args:
+        trajectory (jax.Array): Complex source positions of shape `(N,)` in the
+            instantaneous binary-axis frame, relative to the lens center of mass.
+        s (float | jax.Array): Projected binary separation in Einstein radii,
+            scalar or shape `(N,)`.
+        q (float): Positive secondary-to-primary mass ratio, including `q > 1`.
+
+    Returns:
+        magnification (jax.Array): Total unsigned magnification, shape `(N,)`.
+        shift (jax.Array): Flux-weighted image centroid minus the unlensed
+            source position, in Einstein radii. The complex array has the
+            same shape and orientation as `trajectory`.
+
+    Notes:
+        The shift excludes light from the lenses and unrelated blends.
+        For sky offsets, multiply by the angular Einstein radius and the
+        rotation from [`TrajectoryModel.astrometric_geometry`][microlux.trajectory.TrajectoryModel.astrometric_geometry].
+
+        Point-source magnification diverges at caustics, where derivatives
+        can be singular. The root solver can miss images for consecutive
+        positions exactly on the binary axis or fail at a lens position.
+    """
+    s, q_l, zeta_l, z_l, mask = _point_images(trajectory, s, q)
+    mag, moment = _point_flux_moment(s, q_l, zeta_l, z_l, mask)
+    shift = jnp.where(q > 1.0, 1.0, -1.0) * jnp.conj(moment / mag)
+    return mag, shift
+
+
+def _point_flux_moment(s, q, source, roots, mask):
+    # Differentiate only the accepted images. An unused point approximation
+    # can be singular at the center of a perfectly regular extended source.
+    roots = jnp.where(mask, lax.stop_gradient(roots), 2j)
+    roots = refine_gradient(source, q, s, roots)
+    weights = point_image_weights(s, q, roots, mask)
+    return weights.sum(axis=1), jnp.sum(weights * (roots - source), axis=1)
 
 
 @partial(
@@ -270,49 +316,13 @@ def extended_light_curve(
 
     mag, cond = point_light_curve(trajectory, s, q, rho, tol)
 
-    if limb_darkening is not None:
-        # uniform in radius
-        # rho_frac = jnp.arange(1, n_annuli + 1) / n_annuli  # 1/n, 2/n, ..., 1
-        # uniform in area
-        rho_frac = jnp.sqrt(
-            jnp.arange(1, n_annuli + 1) / n_annuli
-        )  # sqrt(1/n), sqrt(2/n), ..., 1
+    annuli = _annuli(rho, limb_darkening, n_annuli)
 
-        rho_frac2 = rho_frac**2
-        cumulative_profile = limb_darkening.cumulative_profile(rho_frac)
+    def mag_contour(geometry):
+        return _source_integral(*geometry, q, rho, tol, retol, default_strategy, annuli)
 
-        surface_brightness = jnp.diff(cumulative_profile, prepend=0) / jnp.diff(
-            rho_frac2, prepend=0
-        )
-
-        rho_array = rho * rho_frac
-
-        @jax.jit
-        def mag_limbdarkening(geometry):
-            trajectory_l, separation = geometry
-            mag_contour_rho_fun = lambda rho: contour_integral(
-                trajectory_l, tol, retol, rho, separation, q, default_strategy
-            )
-            mag_concentric, info = lax.map(
-                mag_contour_rho_fun, rho_array
-            )  # exclude the first element which is zero
-
-            mag_annuli = jnp.diff(mag_concentric * rho_frac2, prepend=0)
-            total_mag = jnp.sum(mag_annuli * surface_brightness)
-            # Keep the outer mesh diagnostics, but report failure in any annulus.
-            info_last = jax.tree.map(lambda x: x[-1], info)
-            info_last = info_last._replace(
-                error_state=info_last.error_state._replace(
-                    exceed_flag=jnp.any(info.error_state.exceed_flag)
-                )
-            )
-            return total_mag, info_last
-
-        mag_contour = mag_limbdarkening
-    else:
-        mag_contour = lambda geometry: contour_integral(
-            geometry[0], tol, retol, rho, geometry[1], q, default_strategy
-        )
+    if annuli is not None:
+        mag_contour = jax.jit(mag_contour)
 
     if return_info:
         default_roots_state, default_error_state = get_default_state(
@@ -357,3 +367,179 @@ def extended_light_curve(
         )
 
         return mag_final
+
+
+def _annuli(rho, limb_darkening, n_annuli):
+    """Prepare radii and surface brightness once for the whole trajectory."""
+    if limb_darkening is None:
+        return None
+    radius = jnp.sqrt(jnp.arange(1, n_annuli + 1) / n_annuli)
+    area = radius**2
+    cumulative = limb_darkening.cumulative_profile(radius)
+    brightness = jnp.diff(cumulative, prepend=0) / jnp.diff(area, prepend=0)
+    return rho * radius, area, brightness
+
+
+def _source_integral(
+    position,
+    s,
+    q,
+    rho,
+    tol,
+    retol,
+    default_strategy,
+    annuli,
+    *,
+    astrometry=False,
+):
+    """Integrate a disk or combine concentric disks by their surface brightness."""
+
+    def disk(radius):
+        if astrometry:
+            return _contour_integral(
+                position, tol, retol, radius, s, q, default_strategy, astrometry=True
+            )
+        return contour_integral(position, tol, retol, radius, s, q, default_strategy)
+
+    if annuli is None:
+        return disk(rho)
+
+    radii, area, brightness = annuli
+    disks, info = lax.map(disk, radii)
+
+    def combine(values):
+        return jnp.sum(jnp.diff(values * area, prepend=0) * brightness)
+
+    # Combine fluxes and first moments separately before taking their ratio.
+    result = jax.tree.map(combine, disks)
+    outer = jax.tree.map(lambda x: x[-1], info)
+    outer = outer._replace(
+        error_state=outer.error_state._replace(
+            exceed_flag=jnp.any(info.error_state.exceed_flag)
+        )
+    )
+    return result, outer
+
+
+@partial(
+    jax.jit,
+    static_argnames=("default_strategy", "return_info", "limb_darkening", "n_annuli"),
+)
+def extended_astrometry(
+    trajectory,
+    s,
+    q,
+    rho,
+    tol=2e-4,
+    retol=2e-4,
+    default_strategy=(60, 180, 460, 1300),
+    *,
+    point_source_tol=1e-4,
+    return_info=False,
+    limb_darkening=None,
+    n_annuli=10,
+):
+    """Compute magnification and centroid shift for a source of finite radius.
+
+    Args:
+        trajectory (jax.Array): Complex source centers of shape `(N,)` in the
+            instantaneous binary-axis frame relative to the lens center of mass.
+        s (float | jax.Array): Positive projected separation in Einstein radii,
+            scalar or shape `(N,)`.
+        q (float): Positive secondary-to-primary mass ratio, including `q > 1`.
+        rho (float): Positive source radius in Einstein radii.
+        tol (float): Absolute magnification tolerance.
+        retol (float): Relative magnification tolerance.
+        default_strategy (tuple): Successive contour capacity increments.
+        point_source_tol (float | None): Target absolute centroid error in
+            Einstein radii for the point-source approximation only. Set to
+            `None` to integrate every disk. Defaults to `1e-4`.
+        return_info (bool): Include per-epoch contour diagnostics.
+        limb_darkening (AbstractLimbDarkening | None): Radial brightness model.
+            The default is a uniform disk.
+        n_annuli (int): Number of equal-area annuli for limb darkening.
+
+    Returns:
+        magnification (jax.Array): Total unsigned magnification, shape `(N,)`.
+        shift (jax.Array): Complex image centroid minus the unlensed source
+            center in Einstein radii, in the input frame, shape `(N,)`.
+        info (MagnificationInfo): Only returned with `return_info=True`.
+            `info.roots_state.sample_num == 0` identifies point-source epochs.
+            Disk diagnostics describe the outer contour. Check
+            `info.error_state.exceed_flag` for overflow in any annulus.
+
+    Notes:
+        Both outputs use the same approximation at each epoch. The switch
+        uses `min(tol, point_source_tol / (50 * rho))`, an empirical threshold
+        based on [Bozza et al. (2021), Eq. 31](https://arxiv.org/abs/2011.04780).
+        Only the magnification criteria drive contour refinement. None of
+        these tolerances bounds the error in the shift or its derivatives.
+
+        Autodiff holds the branch and mesh fixed. Point-source epochs have
+        zero derivative with respect to `rho`. To check gradients, set
+        `point_source_tol=None`, tighten `tol` and `retol`, and check
+        `exceed_flag`. Increase `default_strategy` if capacity is exhausted.
+        For limb darkening, also check convergence with `n_annuli`.
+        Derivatives may be singular at caustic contact.
+
+        As in [`microlux.point_astrometry`][], the shift excludes lens and
+        blend light. Automatic switching solves for images at the source
+        center before selecting a branch, so the same root solver limitations
+        apply. A contour sample exactly at a lens can also give invalid results.
+    """
+    swap = q > 1.0
+    if limb_darkening is not None:
+        # Annular radii are float64. Match the point and disk diagnostics in cond.
+        rho = jnp.asarray(rho, dtype=jnp.float64)
+
+    annuli = _annuli(rho, limb_darkening, n_annuli)
+
+    def disk(position, separation):
+        (mag, moment), info = _source_integral(
+            position,
+            separation,
+            q_l,
+            rho,
+            tol,
+            retol,
+            default_strategy,
+            annuli,
+            astrometry=True,
+        )
+        return (mag, moment, info) if return_info else (mag, moment)
+
+    if point_source_tol is None:
+        q_l = jnp.where(swap, 1.0 / q, q)
+        separations = jnp.broadcast_to(jnp.asarray(s), trajectory.shape)
+        positions = to_lowmass(
+            separations, q_l, jnp.where(swap, -trajectory, trajectory)
+        )
+        result = lax.map(lambda row: disk(*row), (positions, separations))
+    else:
+        sep, q_l, source, roots, mask = _point_images(trajectory, s, q)
+        threshold = jnp.minimum(tol, point_source_tol / (50 * rho))
+        use_point, _ = Quadrupole_test(rho, sep, q_l, source, roots, mask, threshold)
+        mag, moment = _point_flux_moment(
+            sep, q_l, source, roots, mask & use_point[:, None]
+        )
+        if return_info:
+            empty = get_default_state(sum(default_strategy))
+
+        def evaluate_epoch(row):
+            use, a, m, position, separation = row
+
+            def point():
+                if return_info:
+                    info = MagnificationInfo(position, rho, separation, q_l, *empty)
+                    return a, m, info
+                return a, m
+
+            return lax.cond(use, point, lambda: disk(position, separation))
+
+        result = lax.map(
+            evaluate_epoch, (use_point, mag, moment, source[:, 0], sep[:, 0])
+        )
+
+    mag, moment = result[:2]
+    shift = jnp.where(swap, 1.0, -1.0) * jnp.conj(moment / mag)
+    return (mag, shift, result[2]) if return_info else (mag, shift)

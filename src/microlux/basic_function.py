@@ -37,6 +37,17 @@ def to_lowmass(s, q, x):
     return -jnp.conj(x) + delta_x
 
 
+def point_image_weights(s, q, z, mask):
+    """Return the unsigned magnification of each physical image."""
+    # A discarded root can be a lens pole. Exclude it before differentiating.
+    z = jnp.where(mask, z, 2j)
+    m1 = 1 / (1 + q)
+    m2 = q / (1 + q)
+    derivative = m1 / (z - s) ** 2 + m2 / z**2
+    determinant = 1 - derivative * jnp.conj(derivative)
+    return jnp.where(mask, jnp.abs(1 / determinant), 0.0)
+
+
 def Quadrupole_test(rho, s, q, zeta, z, cond, tol=1e-2):
     """
     The quadrupole test, ghost image test, and planetary caustic test proposed by Bozza 2010 to check the validity of the point source approximation.

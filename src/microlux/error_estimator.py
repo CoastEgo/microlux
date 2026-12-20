@@ -80,7 +80,7 @@ def error_critial(pos_idx, neg_idx, i, create, parity, deXProde2X, z, de_z):
     return ce_tot, jnp.sum(dAcP), trapezoid
 
 
-def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):
+def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None, origin=None):
     Is_create = Roots_State.Is_create
     z = Roots_State.roots
     parity = Roots_State.parity
@@ -106,6 +106,20 @@ def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):
     diff_mask = mask[1:] & mask[:-1]
     e_ord = jnp.where(diff_mask, e_ord, 0.0)
     parab = jnp.where(diff_mask, parab, 0.0)
+
+    def edge_moment(a, b, sign, correction):
+        # Triangle centroid relative to the source, plus the parabolic cap
+        # placed at the midpoint of its chord.
+        a, b = a - origin, b - origin
+        chord = b - a
+        triangle = sign * (a.real * chord.imag - a.imag * chord.real) / 2
+        return (a + b) * (triangle / 3 + correction / 2)
+
+    moment = None
+    if origin is not None:
+        ordinary = edge_moment(z[:-1], z[1:], parity[:-1], parab)
+        moment = jnp.sum(jnp.where(diff_mask, ordinary, 0.0))
+
     e_ord = jnp.sum(e_ord, axis=1)
     parab = jnp.sum(parab)
 
@@ -141,19 +155,28 @@ def error_sum(Roots_State, rho, q, s, mask=None, *, partials=None):
             .at[(result_row_idx - (create_array - 1) // 2), 0]
             .add(critical_error)
         )
+        critical_moment = None
+        if origin is not None:
+            # Critical connections already follow the traversal direction.
+            a = z[result_row_idx, critial_pos_idx]
+            b = z[result_row_idx, critial_neg_idx]
+            m = edge_moment(a, b, 1, dApc)
+            critical_moment = jnp.sum(jnp.where(create_array != 0, m, 0.0))
         # Sum ordinary images per interval before taking the peak. A newly
         # created or destroyed pair has no ordinary segment across the gap.
         e4_peak = jnp.max(jnp.sum(jnp.where(diff_mask, e4, 0.0), axis=1))
-        return jnp.sum(magc), jnp.sum(dApc), critical_hist, e4_peak
+        return jnp.sum(magc), jnp.sum(dApc), critical_hist, e4_peak, critical_moment
 
-    mag_c, parab_c, error_hist_c, crossing_e4_peak = jax.lax.cond(
+    mag_c, parab_c, error_hist_c, crossing_e4_peak, critical_moment = jax.lax.cond(
         caustic_crossing,
         crossing_terms,
-        lambda: (0.0, 0.0, jnp.zeros_like(theta), 0.0),
+        lambda: (0.0, 0.0, jnp.zeros_like(theta), 0.0, None if origin is None else 0j),
     )
     mag += mag_c
     parab += parab_c
     error_hist += error_hist_c
 
     source_area = np.pi * rho**2
-    return error_hist / source_area, mag, parab, crossing_e4_peak / source_area
+    if origin is not None:
+        moment = (moment + critical_moment) / source_area
+    return error_hist / source_area, mag, parab, crossing_e4_peak / source_area, moment

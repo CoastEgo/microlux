@@ -93,26 +93,20 @@ def build_add_theta(theta, idx, add_number, max_add, max_total_num):
     return add_theta, add_idx
 
 
-def _magnification_on_mesh(geometry, roots_state, capacity):
-    """Evaluate the differentiable contour area on the selected sampling mesh."""
+def _integral_on_mesh(geometry, roots_state, *, astrometry=False):
+    """Evaluate the area and optional first moment on the selected mesh."""
     x, y, rho, s, q = geometry
-    roots = roots_state.roots[:capacity]
+    roots = roots_state.roots
     mask = ~jnp.isnan(roots)
     # Use finite placeholders before differentiating through the padded contour.
     roots = jnp.where(mask, roots, 100.0)
-    parity = jnp.where(mask, roots_state.parity[:capacity], 0.0)
-    theta = jnp.where(mask, roots_state.theta[:capacity], 0.0)
+    parity = jnp.where(mask, roots_state.parity, 0.0)
+    theta = jnp.where(mask, roots_state.theta, 0.0)
     zeta_l = get_zeta_l(rho, x + 1j * y, theta)
     roots = refine_gradient(zeta_l, q, s, roots)
 
     mask_diff = mask[1:] & mask[:-1]
-    mesh = roots_state._replace(
-        theta=theta,
-        roots=roots,
-        parity=parity,
-        ghost_roots_distant=roots_state.ghost_roots_distant[:capacity],
-        sort_flag=roots_state.sort_flag[:capacity],
-    )
+    mesh = roots_state._replace(theta=theta, roots=roots, parity=parity)
     mag_ndarray = (
         (roots.imag[0:-1] + roots.imag[1:])
         * (roots.real[0:-1] - roots.real[1:])
@@ -122,8 +116,10 @@ def _magnification_on_mesh(geometry, roots_state, capacity):
 
     # Recompute partials here: the adaptive cache has stopped gradients,
     # whereas this replay must retain the physical parameters' dependence.
-    _, magc, parab, _ = error_sum(mesh, rho, q, s, mask)
-    return ((mag + magc + parab) / (jnp.pi * rho**2))[0]
+    origin = x + 1j * y if astrometry else None
+    _, magc, parab, _, moment = error_sum(mesh, rho, q, s, mask, origin=origin)
+    mag = ((mag + magc + parab) / (jnp.pi * rho**2))[0]
+    return (mag, moment) if astrometry else mag
 
 
 @jax.custom_jvp
@@ -136,8 +132,7 @@ def _final_magnification(geometry, roots_state, mag):
 def _final_magnification_jvp(primals, tangents):
     geometry, roots_state, _ = primals
     # Replay before padding the public diagnostics, at the selected layer's size.
-    capacity = roots_state.theta.shape[0]
-    partials = jax.grad(_magnification_on_mesh)(geometry, roots_state, capacity)
+    partials = jax.grad(_integral_on_mesh)(geometry, roots_state)
     # Calling the primal keeps its derivative when differentiating this rule again.
     return _final_magnification(*primals), jnp.vdot(partials, tangents[0])
 
@@ -178,6 +173,12 @@ def contour_integral(
     tolerance may be unmet. Increase `default_strategy` and recompute to allow further refinement.
     """
 
+    return _contour_integral(trajectory_l, tol, retol, rho, s, q, default_strategy)
+
+
+def _contour_integral(
+    trajectory_l, tol, retol, rho, s, q, default_strategy, *, astrometry=False
+):
     initial_capacity = default_strategy[0]
     total_capacity = sum(default_strategy)
     init_args = lax.stop_gradient((rho, s, q, trajectory_l, tol, retol))
@@ -189,7 +190,15 @@ def contour_integral(
     ).astype(initial.error.mag.dtype)
 
     def finish(state):
-        mag = _final_magnification(geometry, state.roots, state.error.mag[0])
+        if astrometry:
+            # Only the final mesh needs a moment. Differentiate that same mesh
+            # through the lens equation, with the adaptive decisions held fixed.
+            result = _integral_on_mesh(geometry, state.roots, astrometry=True)
+            mag = result[0]
+        else:
+            result = mag = _final_magnification(
+                geometry, state.roots, state.error.mag[0]
+            )
         # All branches must return the same public shapes, even on early exit.
         padding = total_capacity - state.roots.theta.shape[0]
         if padding:
@@ -199,7 +208,7 @@ def contour_integral(
             ghost_roots_distant=state.roots.ghost_roots_distant[:, :1]
         )
         error = state.error._replace(mag=mag[None])
-        return mag, MagnificationInfo(trajectory_l, rho, s, q, roots, error)
+        return result, MagnificationInfo(trajectory_l, rho, s, q, roots, error)
 
     def solve_layer(state, layer):
         # Python unrolls the static strategy. Only a full layer runs the next one.
@@ -257,22 +266,29 @@ def contour_init(
     """
     m1 = 1 / (1 + q)
     m2 = q / (1 + q)
-    sample_n = inite
     theta = jnp.where(
-        jnp.arange(n_ite) < inite,
+        jnp.arange(n_ite) < inite - 1,
         jnp.resize(jnp.linspace(0, 2 * jnp.pi, inite), n_ite),
         jnp.nan,
     )[:, None]
-    error_hist = jnp.ones(n_ite)
     zeta_l = get_zeta_l(rho, trajectory_l, theta)
     coff = get_poly_coff(zeta_l, s, q / (1 + q))
     roots, parity, ghost_roots_dis, outloop, coff, zeta_l, theta, _ = get_real_roots(
         coff, zeta_l, theta, s, m1, m2, jnp.arange(n_ite)
     )
 
+    # Close the contour before matching, using the first surviving angle.
+    # Independent endpoint solves can leave gaps that bias the first moment.
+    sample_n = inite - outloop
+    last = sample_n - 1
+    theta = theta.at[last].set(theta[0] + 2 * jnp.pi)
+    roots = roots.at[last].set(roots[0])
+    parity = parity.at[last].set(parity[0])
+    ghost_roots_dis = ghost_roots_dis.at[last].set(ghost_roots_dis[0])
+
     buried_error = get_buried_error(ghost_roots_dis, sample_n, theta, rho)
 
-    sort_flag = jnp.where(jnp.arange(n_ite) < inite, False, True)[
+    sort_flag = jnp.where(jnp.arange(n_ite) < sample_n, False, True)[
         :, None
     ]  # 是否需要排序
     sort_flag = sort_flag.at[0].set(True)  ### no need to sort first idx
@@ -301,7 +317,7 @@ def contour_init(
         )
     )
     node_partials = basic_partial(roots, theta, rho, q, s)
-    error_hist, magc, parab, crossing_e4_peak = error_sum(
+    error_hist, magc, parab, crossing_e4_peak, _ = error_sum(
         roots_State, rho, q, s, partials=node_partials
     )
     mag = (mag + magc + parab) / (jnp.pi * rho**2)
@@ -498,7 +514,7 @@ def update_mag(
             )
         )
     )
-    error_hist, magc, parab, crossing_e4_peak = error_sum(
+    error_hist, magc, parab, crossing_e4_peak, _ = error_sum(
         roots_State, rho, q, s, partials=node_partials
     )
     mag = (mag + magc + parab) / (jnp.pi * rho**2)

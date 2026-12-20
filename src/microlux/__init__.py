@@ -1,6 +1,8 @@
 # # -*- coding: utf-8 -*-
 all = [
+    "point_astrometry",
     "point_light_curve",
+    "extended_astrometry",
     "extended_light_curve",
     "contour_integral",
     "binary_mag",
@@ -31,7 +33,9 @@ from .fitting import (
 )
 from .model import (
     binary_mag as binary_mag,
+    extended_astrometry as extended_astrometry,
     extended_light_curve as extended_light_curve,
+    point_astrometry as point_astrometry,
     point_light_curve as point_light_curve,
 )
 from .trajectory import (
