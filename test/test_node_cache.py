@@ -2,7 +2,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from microlux import contour_integral, MagnificationInfo, solution
+from microlux import contour_integral, countour, MagnificationInfo, solution
 from microlux.basic_function import basic_partial, get_zeta_l
 from microlux.countour import (
     _expand_contour_state,
@@ -21,6 +21,66 @@ def assert_cached_partials(state):
         np.testing.assert_allclose(
             cached, fresh, rtol=1e-10, atol=1e-12, equal_nan=True
         )
+
+
+def with_deleted_angle(original_roots, index):
+    def solve(*args):
+        roots, parity, ghost, outloop, coeff, source, angles, add_idx = original_roots(
+            *args
+        )
+        # Exercise the actual compaction helper deterministically, without
+        # depending on a rare platform-dependent root/parity failure.
+        valid = jnp.isfinite(angles[:, 0])
+        parity_sum = jnp.where(jnp.arange(len(angles)) == index, 0, -1)
+        _, angles, parity, roots, ghost, outloop, _, _, add_idx = (
+            solution.theta_remove_fun(
+                (
+                    valid.sum(),
+                    angles,
+                    parity,
+                    roots,
+                    ghost,
+                    outloop,
+                    parity_sum,
+                    valid,
+                    add_idx,
+                )
+            )
+        )
+        return roots, parity, ghost, outloop, coeff, source, angles, add_idx
+
+    return solve
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("drop_first", [False, True])
+def test_initial_contour_reuses_first_images(monkeypatch, drop_first):
+    if drop_first:
+        monkeypatch.setattr(
+            countour, "get_real_roots", with_deleted_angle(countour.get_real_roots, 0)
+        )
+
+    # Trace locally so a patched solver cannot affect other cached calls.
+    @jax.jit
+    def initialize(zeta):
+        return contour_init.__wrapped__(0.01, 0.9, 0.2, zeta, 0.01, inite=9, n_ite=20)
+
+    state = initialize(2.0 + 0.5j)
+    mesh = state.roots
+    last = 7 if drop_first else 8
+    assert int(mesh.sample_num) == last + 1
+    assert int(state.error.outloop) == int(drop_first)
+    assert mesh.theta[0, 0] == (jnp.pi / 4 if drop_first else 0.0)
+    assert mesh.theta[last, 0] == mesh.theta[0, 0] + 2 * jnp.pi
+    assert np.isnan(mesh.theta[last + 1 :]).all()
+    # Image matching may permute the columns over one full turn.
+    start, end = np.argsort(np.asarray(mesh.roots)[[0, last]], axis=1)
+    for field in (mesh.roots, mesh.parity):
+        np.testing.assert_array_equal(field[0, start], field[last, end])
+    np.testing.assert_array_equal(
+        mesh.ghost_roots_distant[0], mesh.ghost_roots_distant[last]
+    )
+    assert_cached_partials(state)
 
 
 @pytest.mark.fast
@@ -96,33 +156,7 @@ def test_node_cache_follows_insert_delete_and_image_permutations(
     idx = jnp.array([2, 7, 18] + [-1] * 57)
     theta = state.roots.theta
     new_theta = jnp.where(idx[:, None] >= 0, (theta[idx - 1] + theta[idx]) / 2, jnp.nan)
-    original_roots = solution.get_real_roots
     original_sort = solution.get_sorted_roots
-
-    def remove_new_point(*args):
-        roots, parity, ghost, outloop, coeff, source, angles, add_idx = original_roots(
-            *args
-        )
-        # Exercise the actual compaction helper deterministically, without
-        # depending on a rare platform-dependent root/parity failure.
-        valid = jnp.isfinite(angles[:, 0])
-        parity_sum = jnp.where(jnp.arange(len(angles)) == 1, 0, -1)
-        _, angles, parity, roots, ghost, outloop, _, _, add_idx = (
-            solution.theta_remove_fun(
-                (
-                    valid.sum(),
-                    angles,
-                    parity,
-                    roots,
-                    ghost,
-                    outloop,
-                    parity_sum,
-                    valid,
-                    add_idx,
-                )
-            )
-        )
-        return roots, parity, ghost, outloop, coeff, source, angles, add_idx
 
     def permute_images(*args):
         indices, flags = original_sort(*args)
@@ -136,7 +170,9 @@ def test_node_cache_follows_insert_delete_and_image_permutations(
         return jnp.take_along_axis(indices, order, axis=1), flags
 
     if delete_new_point:
-        monkeypatch.setattr(solution, "get_real_roots", remove_new_point)
+        monkeypatch.setattr(
+            solution, "get_real_roots", with_deleted_angle(solution.get_real_roots, 1)
+        )
     monkeypatch.setattr(solution, "get_sorted_roots", permute_images)
 
     @jax.jit

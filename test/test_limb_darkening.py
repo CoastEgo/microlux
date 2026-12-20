@@ -2,7 +2,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from microlux import contour_integral, extended_light_curve, MagnificationInfo
+from microlux import (
+    contour_integral,
+    extended_astrometry,
+    extended_light_curve,
+    MagnificationInfo,
+)
 from microlux.basic_function import to_centroid, to_lowmass
 from microlux.limb_darkening import LinearLimbDarkening
 
@@ -21,22 +26,26 @@ def test_limb_darkening_reports_inner_annulus_overflow():
         )
         flags.append(bool(state.error_state.exceed_flag))
     assert any(flags[:-1]) and not flags[-1]
-    limb_darkening = LinearLimbDarkening(0.5)
-    _, info = extended_light_curve(
-        trajectory,
-        s,
-        q,
-        rho,
-        default_strategy=strategy,
-        limb_darkening=limb_darkening,
-        return_info=True,
-    )
-    assert bool(info.error_state.exceed_flag[0])
-    # Other diagnostics retain the outermost radius and its contour mesh.
-    np.testing.assert_array_equal(info.rho, np.array([rho]))
-    np.testing.assert_array_equal(
-        info.roots_state.sample_num, np.array([state.roots_state.sample_num])
-    )
+    for model in (extended_light_curve, extended_astrometry):
+        with pytest.warns(UserWarning, match="No enough space"):
+            result = model(
+                trajectory,
+                s,
+                q,
+                rho,
+                tol=0.01,
+                retol=0.001,
+                default_strategy=strategy,
+                limb_darkening=LinearLimbDarkening(0.5),
+                return_info=True,
+            )
+            info = jax.block_until_ready(result)[-1]
+        assert bool(info.error_state.exceed_flag[0])
+        # Other diagnostics retain the outermost radius and its contour mesh.
+        np.testing.assert_array_equal(info.rho, np.array([rho]))
+        np.testing.assert_array_equal(
+            info.roots_state.sample_num, np.array([state.roots_state.sample_num])
+        )
 
 
 @pytest.mark.fast

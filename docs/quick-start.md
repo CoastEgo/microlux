@@ -1,6 +1,6 @@
 # Quick Start Guide
 
-Calculate binary-lens magnification, then add annual parallax or orbital motion.
+Calculate binary-lens magnification and centroid shifts, with optional annual parallax and orbital motion.
 
 ## Installation
 
@@ -91,3 +91,27 @@ mag = extended_light_curve(trajectory, separation, params.q, params.rho)
 `trajectory` and `separation` are arrays of shape `(N,)`, giving the source
 position and lens separation at each observation. Pass both to
 `extended_light_curve`; without orbital motion, separation is constant.
+
+## Example 4: Astrometric Centroid Shift
+
+Without parallax, specify the position angle of the lens motion relative to
+the source in radians east of north.
+
+```python
+import jax.numpy as jnp
+from microlux import TrajectoryParameters, extended_astrometry, get_trajectory_model
+
+times = jnp.linspace(-20.0, 20.0, 101)
+model = get_trajectory_model(times)
+params = TrajectoryParameters(
+    t0=0.0, u0=0.3, tE=25.0, rho=0.01, alpha_rad=0.6, s=1.2, q=0.3,
+)
+trajectory, separation, rotation = model.astrometric_geometry(params, mu_rel_pa_rad=0.8)
+mag, shift = extended_astrometry(trajectory, separation, params.q, params.rho)
+
+theta_E_mas = 0.5
+offset_mas = theta_E_mas * rotation * shift
+north_mas, east_mas = offset_mas.real, offset_mas.imag
+```
+
+For a point source, use [`point_astrometry(trajectory, separation, params.q)`](api/model.md#microlux.point_astrometry).

@@ -56,9 +56,11 @@ class TrajectoryModel(NamedTuple):
 
     Attributes:
         times (jnp.ndarray): Observation times in Julian Date.
-        delta_s (jnp.ndarray | None): Observer displacement in AU projected on
-            the sky plane in (North, East), shape `(N, 2)`. If `None`, parallax
-            correction is disabled.
+        delta_s (jnp.ndarray | None): Earth's position extrapolated linearly
+            from the parallax reference epoch minus the observer's position,
+            projected onto (North, East) in AU, shape `(N, 2)`. For a satellite,
+            subtract its Earth-relative position from the annual `delta_s`.
+            If `None`, parallax correction is disabled.
         photo_center (bool): Whether input parameters use the magnification
             center for `s > 1`. Output trajectories always use the center of mass.
         orbital_motion (str | None): None or "circular". Independent of delta_s.
@@ -138,6 +140,59 @@ class TrajectoryModel(NamedTuple):
             follow the numerical guard; avoid those regions for inference and
             Fisher calculations.
         """
+        return self._trajectory(params)[:2]
+
+    def astrometric_geometry(
+        self,
+        params: TrajectoryParameters | np.ndarray | jnp.ndarray,
+        *,
+        mu_rel_pa_rad: float | jnp.ndarray | None = None,
+    ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
+        """Return the trajectory, separation and rotation to North + i East.
+
+        Args:
+            params (TrajectoryParameters | array): Same parameters and reference
+                epochs as `calculate_trajectory`.
+            mu_rel_pa_rad (float | jax.Array | None): Position angle of the lens
+                motion relative to the source, in radians east of north.
+                Required when parallax is disabled. With parallax enabled,
+                a nonzero parallax vector takes precedence over this angle.
+
+        Returns:
+            trajectory (jax.Array): Complex source positions in the instantaneous
+                binary-axis center-of-mass frame, shape `(N,)`.
+            separation (jax.Array): Projected binary separations, shape `(N,)`.
+            rotation (jax.Array): Complex unit factors, shape `(N,)`. Multiply
+                the centroid shift by `rotation` to obtain north (real) and
+                east (imaginary) components. This includes any orbital rotation.
+
+        Raises:
+            ValueError: If parallax is disabled and `mu_rel_pa_rad` is omitted.
+
+        Notes:
+            The parallax direction uses the geocentric reference epoch of
+            `delta_s`. If parallax is enabled but the vector is zero, the
+            rotation is NaN unless `mu_rel_pa_rad` is supplied. The direction
+            has no derivative with respect to parallax at zero.
+        """
+        trajectory, separation, parsed, orbital_rotation = self._trajectory(params)
+        if self.delta_s is None:
+            if mu_rel_pa_rad is None:
+                raise ValueError("mu_rel_pa_rad is required without parallax.")
+            direction = jnp.exp(1j * mu_rel_pa_rad)
+        else:
+            pi_e = parsed.pi_E_N + 1j * parsed.pi_E_E
+            if mu_rel_pa_rad is not None:
+                pi_e = jnp.where(pi_e == 0, jnp.exp(1j * mu_rel_pa_rad), pi_e)
+            direction = pi_e / jnp.abs(pi_e)
+
+        # The source moves opposite to the lens. Undo both binary-axis rotations.
+        rotation = (
+            -direction * jnp.exp(-1j * parsed.alpha_rad) * jnp.conj(orbital_rotation)
+        )
+        return trajectory, separation, jnp.broadcast_to(rotation, trajectory.shape)
+
+    def _trajectory(self, params):
         if self.orbital_motion not in (None, "circular"):
             raise ValueError('orbital_motion must be None or "circular".')
         has_parallax = self.delta_s is not None
@@ -155,9 +210,7 @@ class TrajectoryModel(NamedTuple):
         vector_beta = parsed.u0 * jnp.ones_like(self.times)
 
         if has_parallax:
-            pi_e_vector = jnp.array(
-                [parsed.pi_E_N, parsed.pi_E_E], dtype=self.times.dtype
-            )
+            pi_e_vector = jnp.array([parsed.pi_E_N, parsed.pi_E_E])
             delta_tau, delta_beta = _project_delta_ne_to_tau_beta(delta_s, pi_e_vector)
             vector_tau = vector_tau + delta_tau
             vector_beta = vector_beta + delta_beta
@@ -176,12 +229,13 @@ class TrajectoryModel(NamedTuple):
             t0_orb = parsed.t0 + parsed.tE * shift * jnp.cos(parsed.alpha_rad)
 
         separation = jnp.broadcast_to(jnp.asarray(parsed.s), self.times.shape)
+        orbital_rotation = 1.0
         if self.orbital_motion == "circular":
             dt = self.times - t0_orb
             g1, g2, g3 = jnp.asarray([parsed.gamma1, parsed.gamma2, parsed.gamma3])
 
             def face_on(_):
-                return trajectory * jnp.exp(1j * g2 * dt), separation
+                return jnp.exp(1j * g2 * dt), separation
 
             def inclined(_):
                 # VBM evaluates the norms before flooring the line-of-sight rate.
@@ -202,13 +256,14 @@ class TrajectoryModel(NamedTuple):
                 relative_position = position / position0
                 radius = jnp.abs(relative_position)
                 # Positive phase follows the existing VBM alpha convention.
-                return trajectory * relative_position / radius, separation * radius
+                return relative_position / radius, separation * radius
 
-            trajectory, separation = lax.cond(
+            orbital_rotation, separation = lax.cond(
                 jnp.hypot(g1, g3) <= 1e-8, face_on, inclined, operand=None
             )
+            trajectory = trajectory * orbital_rotation
 
-        return trajectory, separation
+        return trajectory, separation, parsed, orbital_rotation
 
 
 def _parse_trajectory_parameters(

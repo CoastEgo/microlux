@@ -13,6 +13,7 @@ With the access to the gradient, we can use more advanced algorithms for microle
 ## Features
 
 - Adaptive contour integration with error control to calculate the binary lens microlensing light curve with finite source effect.
+- [Astrometric centroid shifts](api/model.md#microlux.extended_astrometry) for point and finite sources.
 - Robust and accurate calculation: Widely test over the broad parameter space compared with `VBBinaryLensing`.
 - Fast speed: Fully compatible with JIT compilation to speed up calculation. 
 - Accurate gradient: Automatic differentiation with specially designed error estimator to ensure the convergence of gradient.
