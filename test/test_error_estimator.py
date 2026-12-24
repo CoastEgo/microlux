@@ -103,7 +103,7 @@ def test_e4_can_override_absolute_tolerance_only_at_crossings(zeta, retol, refin
     errors = state.error.error_hist
     assert np.sum(errors) < state.error.epsilon
     assert np.max(errors) > abs(state.error.mag[0]) * retol / np.sqrt(27 / 2)
-    assert bool(cond_fun((state, state))) == refine
+    assert bool(cond_fun(state)) == refine
 
 
 @pytest.mark.fast

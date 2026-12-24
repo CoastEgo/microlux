@@ -165,7 +165,7 @@ def binary_mag(
     times: jnp.ndarray,
     tol=1e-2,
     retol=0.001,
-    default_strategy: Tuple[int] = (30, 30, 60, 120, 240),
+    default_strategy: Tuple[int] = (30, 30, 60, 360),
     *,
     return_info: bool = False,
     limb_darkening_coeff: float | None = None,
@@ -203,6 +203,10 @@ def binary_mag(
         retol (float): Relative tolerance for contour and radial integration.
             Defaults to `1e-3`.
         default_strategy (tuple): Successive contour capacity increments.
+            The default starts with 30 slots and refines at 60, 120 and 480.
+            Each additional stage compiles a separate loop. If
+            `info.error_state.exceed_flag` is set, increase the capacity
+            and recompute before using gradients.
             See [`microlux.contour_integral`][].
         return_info (bool): Whether to return diagnostics alongside magnification.
             Defaults to False. When True, returns `(magnification, info)`, where
@@ -296,7 +300,7 @@ def extended_light_curve(
     rho,
     tol=1e-2,
     retol=0.001,
-    default_strategy: Tuple[int] = (30, 30, 60, 120, 240),
+    default_strategy: Tuple[int] = (30, 30, 60, 360),
     *,
     return_info: bool = False,
     limb_darkening: AbstractLimbDarkening | None = None,
@@ -327,6 +331,10 @@ def extended_light_curve(
         retol (float): Relative tolerance for contour and radial integration.
             Defaults to `1e-3`.
         default_strategy (tuple): Successive contour capacity increments.
+            The default starts with 30 slots and refines at 60, 120 and 480.
+            Each additional stage compiles a separate loop. If
+            `info.error_state.exceed_flag` is set, increase the capacity
+            and recompute before using gradients.
         return_info (bool): Return diagnostics alongside magnification.
         limb_darkening (AbstractLimbDarkening | None): Radial brightness model.
             The default `None` gives a uniform disk. Use

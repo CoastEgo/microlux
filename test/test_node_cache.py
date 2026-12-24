@@ -100,7 +100,8 @@ def test_refinement_prioritizes_largest_errors_in_angular_order(scores):
     hist = jnp.zeros_like(state.error.error_hist).at[1:9, 0].set(errors)
     state = state._replace(error=state.error._replace(error_hist=hist))
 
-    refined, _ = jax.jit(while_body_fun)((state, state))
+    step = jax.jit(while_body_fun)
+    refined, _ = step(state)
     angles = np.asarray(refined.roots.theta[: refined.roots.sample_num, 0])
     assert np.all(np.diff(angles) > 0)
     original = np.searchsorted(angles, state.roots.theta[:9, 0])
@@ -109,33 +110,46 @@ def test_refinement_prioritizes_largest_errors_in_angular_order(scores):
 
 
 @pytest.mark.fast
+def test_custom_strategy_traces_each_refinement_capacity(monkeypatch):
+    capacities = []
+
+    def record_step(state):
+        capacities.append(len(state.roots.theta))
+        return while_body_fun(state)
+
+    monkeypatch.setattr(countour, "while_body_fun", record_step)
+    strategy = (30, 18, 32, 60, 100)
+    jax.eval_shape(
+        lambda z: contour_integral(z, 0.01, 0.001, 0.01, 0.9, 0.2, strategy),
+        0.7 + 0.2j,
+    )
+    assert capacities == [48, 80, 140, 240]
+
+
+@pytest.mark.fast
 def test_node_cache_follows_growth_and_capacity_rollback():
     rho, s, q, zeta = 0.01, 0.9, 0.2, 0.7145553 + 0.2613920j
     initial = contour_init(rho, s, q, zeta, 1e-3, 1e-3, inite=27, n_ite=30)
     assert_cached_partials(initial)
     step = jax.jit(while_body_fun)
-    requested, saved = step((initial, initial))
-    assert requested.roots.sample_num >= 28  # This layer cannot fit the new nodes.
+    saved, requested = step(initial)
+    assert requested >= 28  # This layer cannot fit the new nodes.
     for original, rollback in zip(jax.tree.leaves(initial), jax.tree.leaves(saved)):
         np.testing.assert_array_equal(original, rollback)
-    assert_cached_partials(requested)
     assert_cached_partials(saved)
 
-    # Expanding both the requested and saved states must preserve their caches.
-    assert_cached_partials(_expand_contour_state(requested, 90))
-    current = saved = _expand_contour_state(saved, 90)
+    current = _expand_contour_state(saved, 90)
     assert_cached_partials(current)
     steps = 0
-    while bool(cond_fun((current, saved))):
-        current, saved = step((current, saved))
+    while bool(cond_fun(current)):
+        current, _ = step(current)
         assert_cached_partials(current)
-        assert_cached_partials(saved)
         steps += 1
         assert steps < 20
     assert 27 < current.roots.sample_num < 118
 
     # The public result rolls back as a whole and never exposes the cache.
-    with pytest.warns(UserWarning, match=rf"{int(requested.roots.sample_num)} vs 28"):
+    with pytest.warns(UserWarning, match=rf"{int(requested)} vs 28"):
         mag, info = jax.block_until_ready(
             contour_integral(zeta, 1e-3, 1e-3, rho, s, q, (30,))
         )
