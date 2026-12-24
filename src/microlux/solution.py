@@ -5,6 +5,7 @@ import jax.numpy as jnp
 from jax import lax
 
 from .basic_function import (
+    _unit_circle,
     basic_partial,
     get_parity,
     get_parity_error,
@@ -105,7 +106,7 @@ def _ghost_pair(a, b, theta, s, m1, m2):
 
     # Combine both root derivatives before dividing. The numerator of
     # 2 Re[conj(d) (a' - b') / rho] inside Re is (1+A)t - conj((1+B)t).
-    t = d.conj() * (1j * jnp.exp(1j * theta))
+    t = d.conj() * (1j * _unit_circle(theta))
     numerator = 4j * t.imag - x * t - (y * t).conj()
     singular = det == 0
     slope = 2 * (numerator / jnp.where(singular, 1, det)).real

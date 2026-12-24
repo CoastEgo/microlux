@@ -159,8 +159,14 @@ def get_poly_coff(zeta_l, s, m2):
     return coff
 
 
+def _unit_circle(theta):
+    # The contour angle is real. Use the same direction for the source
+    # position, angular derivatives and ghost-image slopes.
+    return jax.lax.complex(jnp.cos(theta), jnp.sin(theta))
+
+
 def get_zeta_l(rho, trajectory_centroid_l, theta):  # 获得等高线采样的zeta
-    zeta_l = trajectory_centroid_l + rho * jnp.exp(1j * theta)
+    zeta_l = trajectory_centroid_l + rho * _unit_circle(theta)
     return zeta_l
 
 
@@ -191,15 +197,16 @@ def basic_partial(z, theta, rho, q, s):
     z_c = jnp.conj(z)
     parZetaConZ = 1 / (1 + q) * (1 / (z_c - s) ** 2 + q / z_c**2)
     par2ConZetaZ = -2 / (1 + q) * (1 / (z - s) ** 3 + q / (z) ** 3)
-    de_zeta = 1j * rho * jnp.exp(1j * theta)
+    direction = _unit_circle(theta)
+    de_zeta = 1j * rho * direction
     detJ = 1 - jnp.abs(parZetaConZ) ** 2
     de_z = (de_zeta - parZetaConZ * jnp.conj(de_zeta)) / detJ
     deXProde2X = (rho**2 + jnp.imag(de_z**2 * de_zeta * par2ConZetaZ)) / detJ
 
     # Always compute D' for e4: gradients can be under-resolved near a caustic
     # even when the source boundary has no image creation or destruction.
-    de2_zeta = -rho * jnp.exp(1j * theta)
-    de2_zetaConj = -rho * jnp.exp(-1j * theta)
+    de2_zeta = -rho * direction
+    de2_zetaConj = jnp.conj(de2_zeta)
     par3ConZetaZ = 6 / (1 + q) * (1 / (z - s) ** 4 + q / (z) ** 4)
     de2_z = (
         de2_zeta
