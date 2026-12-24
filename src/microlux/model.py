@@ -1,9 +1,9 @@
-from functools import partial
+from functools import partial, wraps
+from numbers import Real
 from typing import Tuple
 
 import jax
 import jax.numpy as jnp
-import numpy as np
 from jax import lax
 
 from .basic_function import (
@@ -14,12 +14,18 @@ from .basic_function import (
     verify,
 )
 from .countour import _contour_integral, contour_integral
-from .limb_darkening import AbstractLimbDarkening, LinearLimbDarkening
+from .limb_darkening import (
+    _adaptive_disks,
+    _caustic_radii,
+    AbstractLimbDarkening,
+    LinearLimbDarkening,
+)
 from .polynomial_solver import get_point_roots
 from .solution import get_poly_coff
 from .trajectory import TrajectoryModel, TrajectoryParameters
 from .utils import (
     get_default_state,
+    LimbDarkeningInfo,
     MagnificationInfo,
 )
 
@@ -144,6 +150,8 @@ def _point_flux_moment(s, q, source, roots, mask):
         "default_strategy",
         "return_info",
         "limb_darkening_coeff",
+        "n_annuli",
+        "max_ld_evaluations",
     ],
 )
 def binary_mag(
@@ -161,8 +169,9 @@ def binary_mag(
     *,
     return_info: bool = False,
     limb_darkening_coeff: float | None = None,
+    n_annuli: int | None = None,
+    max_ld_evaluations: int = 32,
 ):
-    # write the docstring with same format as the point_light_curve
     """
     Compute the light curve of a binary lens system with finite source effects.
     This function will dynamically choose full contour integration or point source approximation based on the point-source validity checks.
@@ -174,31 +183,40 @@ def binary_mag(
     !!! note
         The coordinate system is consistent with the MulensModel(Center of mass).
 
-    !!! warning
-        Currently, to deal with limb-darkening effect, we only use 10 annuli which are uniformly distributed in terms of the area,
-        which is **not** in an adaptive scheme. So the tolerance of the limb darkening effect is not guaranteed.
+    Linear limb darkening uses adaptive concentric disks by default. See
+    [`microlux.extended_light_curve`][] for the radial stopping criterion,
+    accuracy limits and fixed-annulus option.
 
     Args:
-        t_0: The time of closest approach to the center of mass.
-        u_0: The impact parameter of the source trajectory.
-        t_E: The Einstein crossing time.
-        rho: The source radius normalized to the Einstein radius.
+        t_0 (float): The time of closest approach to the center of mass.
+        u_0 (float): The impact parameter of the source trajectory.
+        t_E (float): The Einstein crossing time.
+        rho (float): The source radius normalized to the Einstein radius.
         q (float): Positive secondary-to-primary mass ratio, including values
             greater than one. Mass labels are exchanged internally as described
             in [`microlux.extended_light_curve`][].
-        s: The projected separation of the binary lens system normalized to the Einstein radius.
-        alpha_deg: The angle between the source trajectory and the binary axis in degrees.
-        times: The times at which to compute the model.
-        tol: The tolerance for the adaptive contour integration. Defaults to 1e-2.
-        retol: The relative tolerance for the adaptive contour integration. Defaults to 0.001.
-        default_strategy: The default strategy for the contour integration. Defaults to (30, 30, 60, 120, 240). more details can be found in the [`microlux.contour_integral`][].
+        s (float): Projected binary separation in Einstein radii.
+        alpha_deg (float): Angle between the trajectory and binary axis in degrees.
+        times (jax.Array): The times at which to compute the model.
+        tol (float): Absolute tolerance for point-source checks and contour
+            integration. Defaults to `1e-2`.
+        retol (float): Relative tolerance for contour and radial integration.
+            Defaults to `1e-3`.
+        default_strategy (tuple): Successive contour capacity increments.
+            See [`microlux.contour_integral`][].
         return_info (bool): Whether to return diagnostics alongside magnification.
             Defaults to False. When True, returns `(magnification, info)`, where
             `info` is a [`MagnificationInfo`][microlux.MagnificationInfo].
-        limb_darkening_coeff: The limb darkening coefficient for the source star. Defaults to None for a uniformly bright source. Currently only supports linear limb darkening.
+        limb_darkening_coeff (float | None): Static linear intensity coefficient
+            `a` as defined by [`microlux.LinearLimbDarkening`][]. The default
+            `None` gives a uniformly bright source.
+        n_annuli (int | None): Set a positive integer to use fixed equal-area
+            annuli. Pass `10` to reproduce the previous default.
+        max_ld_evaluations (int): Maximum number of uniform disks per adaptive
+            epoch, including the full disk. Defaults to 32 and must be at least 4.
 
     Returns:
-        magnification: The magnification of the source at the given times.
+        magnification (jax.Array): The magnification of the source at the given times.
         info (MagnificationInfo): Diagnostics returned when `return_info=True`,
             with a leading epoch axis on all leaf values. See
             [`microlux.MagnificationInfo`][] for fields and diagnostic semantics.
@@ -233,19 +251,42 @@ def binary_mag(
         default_strategy=default_strategy,
         return_info=return_info,
         limb_darkening=limb_darkening_instance,
+        n_annuli=n_annuli,
+        max_ld_evaluations=max_ld_evaluations,
     )
     return mag
 
 
-@partial(
-    jax.jit,
-    static_argnames=[
-        "default_strategy",
-        "return_info",
-        "limb_darkening",
-        "n_annuli",
-    ],
-)
+def _jit_extended(function):
+    """Keep custom profiles static without storing traced coefficients in JIT keys."""
+    compiled = jax.jit(
+        function,
+        static_argnames=(
+            "default_strategy",
+            "return_info",
+            "limb_darkening",
+            "n_annuli",
+            "max_ld_evaluations",
+        ),
+    )
+
+    @wraps(function)
+    def call(*args, **kwargs):
+        profile = kwargs.get("limb_darkening")
+        # The enclosing JAX transformation already traces the function.
+        if type(profile) is LinearLimbDarkening and isinstance(
+            profile.a, jax.core.Tracer
+        ):
+            return function(*args, **kwargs)
+        return compiled(*args, **kwargs)
+
+    for name in ("lower", "trace", "eval_shape", "clear_cache"):
+        if hasattr(compiled, name):
+            setattr(call, name, getattr(compiled, name))
+    return call
+
+
+@_jit_extended
 def extended_light_curve(
     trajectory,
     s,
@@ -257,7 +298,8 @@ def extended_light_curve(
     *,
     return_info: bool = False,
     limb_darkening: AbstractLimbDarkening | None = None,
-    n_annuli: int = 10,
+    n_annuli: int | None = None,
+    max_ld_evaluations: int = 32,
 ):
     """
     Compute the light curve of a binary lens system with finite source effects.
@@ -273,17 +315,45 @@ def extended_light_curve(
     Args:
         trajectory (jax.Array): Complex source positions in the center-of-mass,
             instantaneous binary-axis frame, including any parallax displacement.
-        s: Binary lens separation, scalar or shape `(N,)` matching trajectory.
+        s (float | jax.Array): Binary lens separation, scalar or shape `(N,)`
+            matching the trajectory.
         q (float): Positive secondary-to-primary mass ratio. Values greater than
             one are normalized by exchanging mass labels after trajectory construction.
-        limb_darkening: An `AbstractLimbDarkening` instance providing `profile` and `cumulative_profile`,
-            or None for a uniformly bright source. Defaults to None.
-        n_annuli: The number of equal-area annuli for the limb darkening calculation. Defaults to 10.
-            Increase this value to check convergence.
-
-    For the definition of the other parameters, please see [`microlux.binary_mag`][].
+        rho (float): Source radius in Einstein radii.
+        tol (float): Absolute tolerance for point-source checks and contour
+            integration. Defaults to `1e-2`.
+        retol (float): Relative tolerance for contour and radial integration.
+            Defaults to `1e-3`.
+        default_strategy (tuple): Successive contour capacity increments.
+        return_info (bool): Return diagnostics alongside magnification.
+        limb_darkening (AbstractLimbDarkening | None): Radial brightness model.
+            The default `None` gives a uniform disk. Use
+            [`microlux.LinearLimbDarkening`][] for adaptive integration.
+        n_annuli (int | None): A positive integer selects fixed equal-area
+            annuli, with no radial error estimate. With the default `None`,
+            linear profiles use adaptive disks and custom profiles retain
+            ten fixed annuli.
+        max_ld_evaluations (int): Static cap on uniform disks per adaptive
+            epoch, including the full disk. Defaults to 32 and must be at least 4.
 
     Notes:
+        The adaptive method integrates uniform disks using
+        [Wang (2026), Eq. 7](https://arxiv.org/html/2607.12483v1).
+        It stops when the estimated absolute radial error falls below
+        `retol * abs(A_full)`, or `tol` if `retol` is zero. Here `A_full` is
+        the uniform full-disk magnification. The full disk keeps the specified
+        contour tolerances. Inner disks can use up to eight times these
+        tolerances according to their radial weight.
+
+        With `return_info=True`, inspect `info.error_state.limb_darkening`
+        for [`microlux.LimbDarkeningInfo`][]. If `converged` is false, increase
+        `max_ld_evaluations`. If `contour_exceeded` is true, increase
+        `default_strategy`. The returned magnification uses the last available
+        mesh in either case. The radial estimate excludes contour error.
+        It gives no guarantee on total error or derivatives. Autodiff holds
+        the selected radii and contour meshes fixed. Check gradients with
+        tighter tolerances, especially close to caustics.
+
         The input lens positions are `-s*q/(1+q)` and `s/(1+q)`, with mass fractions
         `1/(1+q)` and `q/(1+q)`, respectively. For `q > 1`, the complete trajectory
         is rotated by pi (`trajectory -> -trajectory`) and `q` becomes `1/q`.
@@ -298,7 +368,7 @@ def extended_light_curve(
         for exchanging trajectory parameters, including magnification-center offsets.
 
     Returns:
-        magnification: The magnification of the source at the given trajectory points.
+        magnification (jax.Array): Magnification at the given trajectory points.
         info (MagnificationInfo): Diagnostics returned when `return_info=True`,
             with a leading epoch axis on all leaf values. See
             [`microlux.MagnificationInfo`][] for fields and diagnostic semantics.
@@ -316,63 +386,65 @@ def extended_light_curve(
 
     mag, cond = point_light_curve(trajectory, s, q, rho, tol)
 
-    annuli = _annuli(rho, limb_darkening, n_annuli)
-
-    def mag_contour(geometry):
-        return _source_integral(*geometry, q, rho, tol, retol, default_strategy, annuli)
-
-    if annuli is not None:
-        mag_contour = jax.jit(mag_contour)
-
+    if limb_darkening is not None:
+        rho = jnp.asarray(rho, dtype=jnp.float64)
+    profile = _radial_profile(rho, limb_darkening, n_annuli)
     if return_info:
-        default_roots_state, default_error_state = get_default_state(
-            np.sum(default_strategy)
-        )
+        empty = _empty_state(default_strategy, profile)
 
-        def evaluate_epoch(epoch):
-            use_point_source, point_mag, source_position, separation = epoch
+    def evaluate_epoch(epoch):
+        use_point, point_mag, position, separation = epoch
 
-            def point_source_result(geometry):
-                position, separation = geometry
-                info = MagnificationInfo(
-                    position,
-                    rho,
-                    separation,
-                    q,
-                    default_roots_state,
-                    default_error_state,
+        def point():
+            if return_info:
+                return point_mag, MagnificationInfo(
+                    position, rho, separation, q, *empty
                 )
-                return point_mag, info
+            return point_mag
 
-            return lax.cond(
-                use_point_source,
-                point_source_result,
-                jax.jit(mag_contour),
-                (source_position, separation),
+        def disk():
+            a, info = _source_integral(
+                position,
+                separation,
+                q,
+                rho,
+                tol,
+                retol,
+                default_strategy,
+                profile,
+                point_mag=point_mag,
+                max_ld_evaluations=max_ld_evaluations,
+                return_info=return_info,
             )
+            return (a, info) if return_info else a
 
-        result = lax.map(
-            evaluate_epoch,
-            (cond, mag, trajectory_l, s),
+        return lax.cond(use_point, point, disk)
+
+    return lax.map(evaluate_epoch, (cond, mag, trajectory_l, s))
+
+
+def _empty_state(strategy, profile):
+    roots, error = get_default_state(sum(strategy))
+    if isinstance(profile, LinearLimbDarkening):
+        error = error._replace(
+            limb_darkening=LimbDarkeningInfo(0, 0.0, 0.0, True, False)
         )
-        return result
-
-    else:
-        mag_contour_return_mag = lambda x: mag_contour(x)[0]
-        mag_final = lax.map(
-            lambda x: lax.cond(
-                x[0], lambda _: x[1], jax.jit(mag_contour_return_mag), (x[2], x[3])
-            ),
-            [cond, mag, trajectory_l, s],
-        )
-
-        return mag_final
+    return roots, error
 
 
-def _annuli(rho, limb_darkening, n_annuli):
-    """Prepare radii and surface brightness once for the whole trajectory."""
+def _radial_profile(rho, limb_darkening, n_annuli):
+    """Choose adaptive disks or prepare fixed annuli for the whole trajectory."""
     if limb_darkening is None:
         return None
+    if n_annuli is None:
+        if type(limb_darkening) is LinearLimbDarkening:
+            # A traced coefficient must stay in the differentiable flux sum.
+            if isinstance(limb_darkening.a, Real) and limb_darkening.a == 0:
+                return None
+            return limb_darkening
+        n_annuli = 10
+    if n_annuli < 1:
+        raise ValueError("n_annuli must be positive")
     radius = jnp.sqrt(jnp.arange(1, n_annuli + 1) / n_annuli)
     area = radius**2
     cumulative = limb_darkening.cumulative_profile(radius)
@@ -388,23 +460,54 @@ def _source_integral(
     tol,
     retol,
     default_strategy,
-    annuli,
+    profile,
     *,
+    point_mag,
+    max_ld_evaluations,
+    return_info,
     astrometry=False,
 ):
     """Integrate a disk or combine concentric disks by their surface brightness."""
 
-    def disk(radius):
+    def disk(radius, scale=1.0):
+        absolute, relative = tol * scale, retol * scale
         if astrometry:
             return _contour_integral(
-                position, tol, retol, radius, s, q, default_strategy, astrometry=True
+                position,
+                absolute,
+                relative,
+                radius,
+                s,
+                q,
+                default_strategy,
+                astrometry=True,
             )
-        return contour_integral(position, tol, retol, radius, s, q, default_strategy)
+        return contour_integral(
+            position, absolute, relative, radius, s, q, default_strategy
+        )
 
-    if annuli is None:
+    if profile is None:
         return disk(rho)
+    if isinstance(profile, LinearLimbDarkening):
+        outer = None
+        if return_info:
+            outer = MagnificationInfo(
+                position, rho, s, q, *get_default_state(sum(default_strategy))
+            )
+        return _adaptive_disks(
+            disk,
+            2 * profile.a / (3 - profile.a),
+            rho,
+            lax.stop_gradient(point_mag),
+            _caustic_radii(position, rho, s, q),
+            tol,
+            retol,
+            max_ld_evaluations,
+            outer,
+            astrometry=astrometry,
+        )
 
-    radii, area, brightness = annuli
+    radii, area, brightness = profile
     disks, info = lax.map(disk, radii)
 
     def combine(values):
@@ -421,10 +524,7 @@ def _source_integral(
     return result, outer
 
 
-@partial(
-    jax.jit,
-    static_argnames=("default_strategy", "return_info", "limb_darkening", "n_annuli"),
-)
+@_jit_extended
 def extended_astrometry(
     trajectory,
     s,
@@ -437,7 +537,8 @@ def extended_astrometry(
     point_source_tol=1e-4,
     return_info=False,
     limb_darkening=None,
-    n_annuli=10,
+    n_annuli=None,
+    max_ld_evaluations=32,
 ):
     """Compute magnification and centroid shift for a source of finite radius.
 
@@ -457,7 +558,11 @@ def extended_astrometry(
         return_info (bool): Include per-epoch contour diagnostics.
         limb_darkening (AbstractLimbDarkening | None): Radial brightness model.
             The default is a uniform disk.
-        n_annuli (int): Number of equal-area annuli for limb darkening.
+        n_annuli (int | None): A positive integer selects fixed equal-area
+            annuli. By default linear profiles use adaptive disks and custom
+            profiles use ten fixed annuli.
+        max_ld_evaluations (int): Maximum number of uniform disks per adaptive
+            epoch, including the full disk. Defaults to 32 and must be at least 4.
 
     Returns:
         magnification (jax.Array): Total unsigned magnification, shape `(N,)`.
@@ -466,7 +571,7 @@ def extended_astrometry(
         info (MagnificationInfo): Only returned with `return_info=True`.
             `info.roots_state.sample_num == 0` identifies point-source epochs.
             Disk diagnostics describe the outer contour. Check
-            `info.error_state.exceed_flag` for overflow in any annulus.
+            `info.error_state.exceed_flag` for contour or radial capacity issues.
 
     Notes:
         Both outputs use the same approximation at each epoch. The switch
@@ -479,7 +584,10 @@ def extended_astrometry(
         zero derivative with respect to `rho`. To check gradients, set
         `point_source_tol=None`, tighten `tol` and `retol`, and check
         `exceed_flag`. Increase `default_strategy` if capacity is exhausted.
-        For limb darkening, also check convergence with `n_annuli`.
+        Limb darkening uses the same radial weights for flux and first moment
+        before forming their ratio. See [`microlux.extended_light_curve`][]
+        for the radial error estimate and capacity controls. For fixed annuli,
+        check convergence by increasing `n_annuli`.
         Derivatives may be singular at caustic contact.
 
         As in [`microlux.point_astrometry`][], the shift excludes lens and
@@ -492,9 +600,9 @@ def extended_astrometry(
         # Annular radii are float64. Match the point and disk diagnostics in cond.
         rho = jnp.asarray(rho, dtype=jnp.float64)
 
-    annuli = _annuli(rho, limb_darkening, n_annuli)
+    profile = _radial_profile(rho, limb_darkening, n_annuli)
 
-    def disk(position, separation):
+    def disk(position, separation, point_mag=jnp.inf):
         (mag, moment), info = _source_integral(
             position,
             separation,
@@ -503,7 +611,10 @@ def extended_astrometry(
             tol,
             retol,
             default_strategy,
-            annuli,
+            profile,
+            point_mag=point_mag,
+            max_ld_evaluations=max_ld_evaluations,
+            return_info=return_info,
             astrometry=True,
         )
         return (mag, moment, info) if return_info else (mag, moment)
@@ -518,15 +629,17 @@ def extended_astrometry(
     else:
         sep, q_l, source, roots, mask = _point_images(trajectory, s, q)
         threshold = jnp.minimum(tol, point_source_tol / (50 * rho))
-        use_point, _ = Quadrupole_test(rho, sep, q_l, source, roots, mask, threshold)
+        use_point, point_mag = Quadrupole_test(
+            rho, sep, q_l, source, roots, mask, threshold
+        )
         mag, moment = _point_flux_moment(
             sep, q_l, source, roots, mask & use_point[:, None]
         )
         if return_info:
-            empty = get_default_state(sum(default_strategy))
+            empty = _empty_state(default_strategy, profile)
 
         def evaluate_epoch(row):
-            use, a, m, position, separation = row
+            use, a, m, position, separation, center_mag = row
 
             def point():
                 if return_info:
@@ -534,10 +647,10 @@ def extended_astrometry(
                     return a, m, info
                 return a, m
 
-            return lax.cond(use, point, lambda: disk(position, separation))
+            return lax.cond(use, point, lambda: disk(position, separation, center_mag))
 
         result = lax.map(
-            evaluate_epoch, (use_point, mag, moment, source[:, 0], sep[:, 0])
+            evaluate_epoch, (use_point, mag, moment, source[:, 0], sep[:, 0], point_mag)
         )
 
     mag, moment = result[:2]

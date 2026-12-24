@@ -6,6 +6,8 @@ all = [
     "extended_light_curve",
     "contour_integral",
     "binary_mag",
+    "LinearLimbDarkening",
+    "LimbDarkeningInfo",
     "MagnificationInfo",
     "Iterative_State",
     "Error_State",
@@ -31,6 +33,7 @@ from .fitting import (
     fit_grouped_fluxes as fit_grouped_fluxes,
     GroupedFluxFit as GroupedFluxFit,
 )
+from .limb_darkening import LinearLimbDarkening as LinearLimbDarkening
 from .model import (
     binary_mag as binary_mag,
     extended_astrometry as extended_astrometry,
@@ -46,5 +49,6 @@ from .trajectory import (
 from .utils import (
     Error_State as Error_State,
     Iterative_State as Iterative_State,
+    LimbDarkeningInfo as LimbDarkeningInfo,
     MagnificationInfo as MagnificationInfo,
 )

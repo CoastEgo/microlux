@@ -9,6 +9,8 @@ Light curve with point source approximation.
 Adaptive contour integration for the light curve.
 ::: microlux.extended_light_curve
 ---
+::: microlux.LinearLimbDarkening
+---
 Adaptive contour integration for the single epoch.
 ::: microlux.contour_integral
 

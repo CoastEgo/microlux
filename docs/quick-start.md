@@ -31,6 +31,15 @@ times = jnp.linspace(-1.0, 1.0, 1000)
 mag = binary_mag(*params, times, tol=1e-3, retol=1e-3)
 ```
 
+For linear limb darkening, pass the intensity coefficient and inspect the
+number of uniform disks used at each epoch.
+
+```python
+mag, info = binary_mag(*params, times, limb_darkening_coeff=0.5, return_info=True)
+disks = info.error_state.limb_darkening.n_evaluations
+print(disks.max(), info.error_state.exceed_flag.any())
+```
+
 ## Example 2: Trajectory + Annual Parallax
 
 ```python

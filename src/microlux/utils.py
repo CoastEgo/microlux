@@ -32,6 +32,29 @@ class Iterative_State(NamedTuple):
     Is_create: jax.Array = jnp.zeros((4, MAX_CAUSTIC_INTERSECT_NUM), dtype=int)
 
 
+class LimbDarkeningInfo(NamedTuple):
+    """Radial quadrature diagnostics for adaptive linear limb darkening.
+
+    Point-source epochs have zero evaluations, zero error and target, and
+    `converged=True`. A static zero coefficient takes the uniform-source path
+    and has no radial diagnostics.
+
+    Attributes:
+        n_evaluations (int): Number of uniform disks, including the outer disk.
+        error (float): Estimated absolute radial quadrature error in magnification.
+        target (float): Relative tolerance times the absolute full-disk
+            magnification, or the absolute tolerance when `retol=0`.
+        converged (bool): Whether the radial estimate reached its target.
+        contour_exceeded (bool): Whether any disk ran out of contour capacity.
+    """
+
+    n_evaluations: int
+    error: float
+    target: float
+    converged: bool
+    contour_exceeded: bool
+
+
 class Error_State(NamedTuple):
     """
     Error_State is a NamedTuple that holds various attributes related to the error state in the adaptive sampling.
@@ -44,7 +67,9 @@ class Error_State(NamedTuple):
         error_hist (jax.Array): The current error estimated in each sampling interval.
         epsilon (float): The absolute tolerance value.
         epsilon_rel (float): The relative tolerance value.
-        exceed_flag (bool): The flag indicating whether the current sampling number exceeds the length of the array.
+        exceed_flag (bool): Whether any contour or the radial integral ran out of capacity.
+        limb_darkening (LimbDarkeningInfo | None): Radial diagnostics for adaptive
+            linear limb darkening. Point-source epochs use zero evaluations.
     """
 
     mag: jax.Array
@@ -54,6 +79,7 @@ class Error_State(NamedTuple):
     epsilon: float
     epsilon_rel: float
     exceed_flag: bool = False
+    limb_darkening: LimbDarkeningInfo | None = None
 
 
 class MagnificationInfo(NamedTuple):
@@ -83,8 +109,9 @@ class MagnificationInfo(NamedTuple):
             radius's mesh.
         error_state (Error_State): Contour integration diagnostics. With limb
             darkening, these describe the outermost radius except
-            `exceed_flag`, which is true if any annulus exceeds capacity.
-            This flag does not estimate annulus discretization error.
+            `exceed_flag`, which is true if any disk or the radial integral
+            exceeds capacity, and `limb_darkening`, which reports adaptive
+            radial quadrature diagnostics. Fixed annuli have no radial estimate.
     """
 
     trajectory_l: jax.Array
@@ -214,6 +241,9 @@ def stop_grad_wrapper(func):
 
 
 def warn_length_not_enough(required_length, Max_length):
+    # A batched cond can run this callback on lanes that still have space.
+    if required_length < Max_length - 2:
+        return
     warnings.warn(
         "No enough space to insert new samplings, which may cause the error larger than the tolerance. Current length vs max length: {} vs {}. Consider incresing default_strategy parameters.".format(
             required_length, Max_length - 2

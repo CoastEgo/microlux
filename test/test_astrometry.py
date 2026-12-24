@@ -156,7 +156,8 @@ def test_limb_darkened_first_moment():
 
 
 @pytest.mark.fast
-def test_mixed_limb_darkening_gradients_and_info():
+@pytest.mark.parametrize("n_annuli", [2, None])
+def test_mixed_limb_darkening_gradients_and_info(n_annuli):
     u = jnp.array([1.0 + 0.9j, 0.036 + 0.262j])
     ld = LinearLimbDarkening(0.7)
 
@@ -168,7 +169,7 @@ def test_mixed_limb_darkening_gradients_and_info():
             jnp.float32(0.01),
             default_strategy=(60, 500),
             limb_darkening=ld,
-            n_annuli=2,
+            n_annuli=n_annuli,
             return_info=True,
         )
         return jnp.stack([a, d.real, d.imag], axis=1), info
