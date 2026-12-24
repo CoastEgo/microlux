@@ -467,6 +467,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#microlux.LinearLimbDarkening" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        LinearLimbDarkening
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="LinearLimbDarkening">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#microlux.LinearLimbDarkening.profile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        profile
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#microlux.LinearLimbDarkening.cumulative_profile" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        cumulative_profile
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#microlux.contour_integral" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -773,7 +812,7 @@
 
 
 <h2 id="microlux.binary_mag" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">binary_mag</span><span class="p">(</span><span class="n">t_0</span><span class="p">,</span> <span class="n">u_0</span><span class="p">,</span> <span class="n">t_E</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">alpha_deg</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening_coeff</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">binary_mag</span><span class="p">(</span><span class="n">t_0</span><span class="p">,</span> <span class="n">u_0</span><span class="p">,</span> <span class="n">t_E</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">alpha_deg</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening_coeff</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">32</span><span class="p">)</span></code>
 
 <a href="#microlux.binary_mag" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -789,17 +828,16 @@ See <a class="autorefs autorefs-internal" href="#microlux.contour_integral"><cod
 <p class="admonition-title">Note</p>
 <p>The coordinate system is consistent with the MulensModel(Center of mass).</p>
 </div>
-<div class="admonition warning">
-<p class="admonition-title">Warning</p>
-<p>Currently, to deal with limb-darkening effect, we only use 10 annuli which are uniformly distributed in terms of the area,
-which is <strong>not</strong> in an adaptive scheme. So the tolerance of the limb darkening effect is not guaranteed.</p>
-</div>
+<p>Linear limb darkening uses adaptive concentric disks by default. See
+<a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a> for the radial stopping criterion,
+accuracy limits and fixed-annulus option.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
     <ul>
         <li class="doc-section-item field-body">
             <b><code>t_0</code></b>
+              (<code><span title="float">float</span></code>)
           –
           <div class="doc-md-description">
             <p>The time of closest approach to the center of mass.</p>
@@ -807,6 +845,7 @@ which is <strong>not</strong> in an adaptive scheme. So the tolerance of the lim
         </li>
         <li class="doc-section-item field-body">
             <b><code>u_0</code></b>
+              (<code><span title="float">float</span></code>)
           –
           <div class="doc-md-description">
             <p>The impact parameter of the source trajectory.</p>
@@ -814,6 +853,7 @@ which is <strong>not</strong> in an adaptive scheme. So the tolerance of the lim
         </li>
         <li class="doc-section-item field-body">
             <b><code>t_E</code></b>
+              (<code><span title="float">float</span></code>)
           –
           <div class="doc-md-description">
             <p>The Einstein crossing time.</p>
@@ -821,6 +861,7 @@ which is <strong>not</strong> in an adaptive scheme. So the tolerance of the lim
         </li>
         <li class="doc-section-item field-body">
             <b><code>rho</code></b>
+              (<code><span title="float">float</span></code>)
           –
           <div class="doc-md-description">
             <p>The source radius normalized to the Einstein radius.</p>
@@ -838,21 +879,23 @@ in <a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><
         </li>
         <li class="doc-section-item field-body">
             <b><code>s</code></b>
+              (<code><span title="float">float</span></code>)
           –
           <div class="doc-md-description">
-            <p>The projected separation of the binary lens system normalized to the Einstein radius.</p>
+            <p>Projected binary separation in Einstein radii.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
             <b><code>alpha_deg</code></b>
+              (<code><span title="float">float</span></code>)
           –
           <div class="doc-md-description">
-            <p>The angle between the source trajectory and the binary axis in degrees.</p>
+            <p>Angle between the trajectory and binary axis in degrees.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
             <b><code>times</code></b>
-              (<code><span title="jax.numpy.ndarray">ndarray</span></code>)
+              (<code><span title="jax.Array">Array</span></code>)
           –
           <div class="doc-md-description">
             <p>The times at which to compute the model.</p>
@@ -860,26 +903,35 @@ in <a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><
         </li>
         <li class="doc-section-item field-body">
             <b><code>tol</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.01</code>
+)
           –
           <div class="doc-md-description">
-            <p>The tolerance for the adaptive contour integration. Defaults to 1e-2.</p>
+            <p>Absolute tolerance for point-source checks and contour
+integration. Defaults to <code>1e-2</code>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
             <b><code>retol</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.001</code>
+)
           –
           <div class="doc-md-description">
-            <p>The relative tolerance for the adaptive contour integration. Defaults to 0.001.</p>
+            <p>Relative tolerance for contour and radial integration.
+Defaults to <code>1e-3</code>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
             <b><code>default_strategy</code></b>
-              (<code><span title="typing.Tuple">Tuple</span>[<span title="int">int</span>]</code>, default:
+              (<code><span title="tuple">tuple</span></code>, default:
                   <code>(30, 30, 60, 120, 240)</code>
 )
           –
           <div class="doc-md-description">
-            <p>The default strategy for the contour integration. Defaults to (30, 30, 60, 120, 240). more details can be found in the <a class="autorefs autorefs-internal" href="#microlux.contour_integral"><code>microlux.contour_integral</code></a>.</p>
+            <p>Successive contour capacity increments.
+See <a class="autorefs autorefs-internal" href="#microlux.contour_integral"><code>microlux.contour_integral</code></a>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -901,7 +953,33 @@ Defaults to False. When True, returns <code>(magnification, info)</code>, where
 )
           –
           <div class="doc-md-description">
-            <p>The limb darkening coefficient for the source star. Defaults to None for a uniformly bright source. Currently only supports linear limb darkening.</p>
+            <p>Static linear intensity coefficient
+<code>a</code> as defined by <a class="autorefs autorefs-internal" href="#microlux.LinearLimbDarkening"><code>microlux.LinearLimbDarkening</code></a>. The default
+<code>None</code> and a static zero give a uniformly bright source. To fit
+<code>a</code>, construct the profile inside the differentiated function and
+call <a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>n_annuli</code></b>
+              (<code><span title="int">int</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Set a positive integer to use fixed equal-area
+annuli. Pass <code>10</code> to reproduce the previous default.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>max_ld_evaluations</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>32</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Maximum number of uniform disks per adaptive
+epoch, including the full disk. Defaults to 32 and must be at least 4.</p>
           </div>
         </li>
     </ul>
@@ -910,7 +988,8 @@ Defaults to False. When True, returns <code>(magnification, info)</code>, where
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-<b><code>magnification</code></b>          –
+<b><code>magnification</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
           <div class="doc-md-description">
             <p>The magnification of the source at the given times.</p>
           </div>
@@ -1042,7 +1121,7 @@ one are supported by exchanging mass labels internally; see
 
 
 <h2 id="microlux.extended_light_curve" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_light_curve</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="p">:</span> <span class="n">AbstractLimbDarkening</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_light_curve</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="p">:</span> <span class="n">AbstractLimbDarkening</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">32</span><span class="p">)</span></code>
 
 <a href="#microlux.extended_light_curve" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -1073,9 +1152,11 @@ instantaneous binary-axis frame, including any parallax displacement.</p>
         </li>
         <li class="doc-section-item field-body">
             <b><code>s</code></b>
+              (<code><span title="float">float</span> | <span title="jax.Array">Array</span></code>)
           –
           <div class="doc-md-description">
-            <p>Binary lens separation, scalar or shape <code>(N,)</code> matching trajectory.</p>
+            <p>Binary lens separation, scalar or shape <code>(N,)</code>
+matching the trajectory.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -1088,34 +1169,117 @@ one are normalized by exchanging mass labels after trajectory construction.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
+            <b><code>rho</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Source radius in Einstein radii.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tol</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.01</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Absolute tolerance for point-source checks and contour
+integration. Defaults to <code>1e-2</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>retol</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.001</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Relative tolerance for contour and radial integration.
+Defaults to <code>1e-3</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>default_strategy</code></b>
+              (<code><span title="tuple">tuple</span></code>, default:
+                  <code>(30, 30, 60, 120, 240)</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Successive contour capacity increments.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>return_info</code></b>
+              (<code><span title="bool">bool</span></code>, default:
+                  <code>False</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Return diagnostics alongside magnification.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
             <b><code>limb_darkening</code></b>
               (<code><span title="microlux.limb_darkening.AbstractLimbDarkening">AbstractLimbDarkening</span> | None</code>, default:
                   <code>None</code>
 )
           –
           <div class="doc-md-description">
-            <p>An <code>AbstractLimbDarkening</code> instance providing <code>profile</code> and <code>cumulative_profile</code>,
-or None for a uniformly bright source. Defaults to None.</p>
+            <p>Radial brightness model.
+The default <code>None</code> gives a uniform disk. Use
+<a class="autorefs autorefs-internal" href="#microlux.LinearLimbDarkening"><code>microlux.LinearLimbDarkening</code></a> for adaptive integration.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
             <b><code>n_annuli</code></b>
-              (<code><span title="int">int</span></code>, default:
-                  <code>10</code>
+              (<code><span title="int">int</span> | None</code>, default:
+                  <code>None</code>
 )
           –
           <div class="doc-md-description">
-            <p>The number of equal-area annuli for the limb darkening calculation. Defaults to 10.
-Increase this value to check convergence.</p>
+            <p>A positive integer selects fixed equal-area
+annuli, with no radial error estimate. With the default <code>None</code>,
+linear profiles use adaptive disks and custom profiles retain
+ten fixed annuli.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>max_ld_evaluations</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>32</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Static cap on uniform disks per adaptive
+epoch, including the full disk. Defaults to 32 and must be at least 4.</p>
           </div>
         </li>
     </ul>
-        <p>For the definition of the other parameters, please see <a class="autorefs autorefs-internal" href="#microlux.binary_mag"><code>microlux.binary_mag</code></a>.</p>
 
 
 <details class="notes" open>
   <summary>Notes</summary>
-  <p>The input lens positions are <code>-s*q/(1+q)</code> and <code>s/(1+q)</code>, with mass fractions
+  <p>The adaptive method integrates uniform disks using
+<a href="https://arxiv.org/html/2607.12483v1">Wang (2026), Eq. 7</a>.
+It stops when the radial quadrature score reaches
+<code>retol * abs(A_full)</code>, or <code>tol</code> if <code>retol</code> is zero. Here <code>A_full</code> is
+the uniform full-disk magnification. To resolve the coefficient
+derivative even near zero, the score and inner contour tolerances use
+<code>max(abs(Gamma), 0.4)</code>. Flux and first moment use the actual <code>Gamma</code>.
+The full disk keeps the specified contour tolerances. Inner disks can
+use up to eight times these tolerances according to their radial weight.</p>
+<p>With <code>return_info=True</code>, inspect <code>info.error_state.limb_darkening</code>
+for <a class="autorefs autorefs-internal" href="../utils/#microlux.LimbDarkeningInfo"><code>microlux.LimbDarkeningInfo</code></a>. This field is <code>None</code> for fixed
+annuli or uniform sources, including a static zero coefficient. A
+traced coefficient still uses adaptive disks at zero.
+If <code>converged</code> is false, increase
+<code>max_ld_evaluations</code>. If <code>contour_exceeded</code> is true, increase
+<code>default_strategy</code>. The returned magnification uses the last available
+mesh in either case. The radial estimate excludes contour error.
+It gives no guarantee on total error or derivatives. Autodiff holds
+the selected radii and contour meshes fixed. Check gradients with
+tighter tolerances, especially close to caustics.</p>
+<p>The input lens positions are <code>-s*q/(1+q)</code> and <code>s/(1+q)</code>, with mass fractions
 <code>1/(1+q)</code> and <code>q/(1+q)</code>, respectively. For <code>q &gt; 1</code>, the complete trajectory
 is rotated by pi (<code>trajectory -&gt; -trajectory</code>) and <code>q</code> becomes <code>1/q</code>.
 Separation, source radius, and scalar magnification are unchanged by this
@@ -1131,9 +1295,10 @@ for exchanging trajectory parameters, including magnification-center offsets.</p
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-<b><code>magnification</code></b>          –
+<b><code>magnification</code></b> (              <code><span title="jax.Array">Array</span></code>
+)          –
           <div class="doc-md-description">
-            <p>The magnification of the source at the given trajectory points.</p>
+            <p>Magnification at the given trajectory points.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -1147,6 +1312,108 @@ with a leading epoch axis on all leaf values. See
         </li>
     </ul>
 
+
+    </div>
+
+</div><hr />
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="microlux.LinearLimbDarkening" class="doc doc-heading">
+            <code>microlux.LinearLimbDarkening</code>
+
+
+<a href="#microlux.LinearLimbDarkening" class="headerlink" title="Permanent link">¤</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="microlux.limb_darkening.AbstractLimbDarkening">AbstractLimbDarkening</span></code></p>
+
+
+        <p>Linear surface brightness normalized to unit mean intensity.</p>
+<p>At fractional radius <code>r</code>, let <code>mu = sqrt(1 - r**2)</code>. The intensity is
+<code>(1 - a * (1 - mu)) / (1 - a / 3)</code>. The equivalent microlensing
+coefficient is <code>Gamma = 2 * a / (3 - a)</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>a</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Linear coefficient in the intensity law, typically between
+zero (uniform) and one (zero intensity at the limb).</p>
+          </div>
+        </li>
+    </ul>
+        <p>Reuse the same profile object across calls to
+<a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a> or <a class="autorefs autorefs-internal" href="#microlux.extended_astrometry"><code>microlux.extended_astrometry</code></a>.
+The profile is a static JIT argument.</p>
+
+
+
+
+
+
+
+
+
+
+  <div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="microlux.LinearLimbDarkening.profile" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">profile</span><span class="p">(</span><span class="n">r</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span></code>
+
+<a href="#microlux.LinearLimbDarkening.profile" class="headerlink" title="Permanent link">¤</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the normalized intensity at fractional radius <code>r</code>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="microlux.LinearLimbDarkening.cumulative_profile" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">cumulative_profile</span><span class="p">(</span><span class="n">r</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span></code>
+
+<a href="#microlux.LinearLimbDarkening.cumulative_profile" class="headerlink" title="Permanent link">¤</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the fraction of unlensed flux within fractional radius <code>r</code>.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
 
     </div>
 
@@ -1319,7 +1586,7 @@ positions exactly on the binary axis or fail at a lens position.</p>
 
 
 <h2 id="microlux.extended_astrometry" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_astrometry</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">default_strategy</span><span class="o">=</span><span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">180</span><span class="p">,</span> <span class="mi">460</span><span class="p">,</span> <span class="mi">1300</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">point_source_tol</span><span class="o">=</span><span class="mf">0.0001</span><span class="p">,</span> <span class="n">return_info</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_astrometry</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">default_strategy</span><span class="o">=</span><span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">180</span><span class="p">,</span> <span class="mi">460</span><span class="p">,</span> <span class="mi">1300</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">point_source_tol</span><span class="o">=</span><span class="mf">0.0001</span><span class="p">,</span> <span class="n">return_info</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span></code>
 
 <a href="#microlux.extended_astrometry" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -1430,12 +1697,25 @@ The default is a uniform disk.</p>
         </li>
         <li class="doc-section-item field-body">
             <b><code>n_annuli</code></b>
-              (<code><span title="int">int</span></code>, default:
-                  <code>10</code>
+              (<code><span title="int">int</span> | None</code>, default:
+                  <code>None</code>
 )
           –
           <div class="doc-md-description">
-            <p>Number of equal-area annuli for limb darkening.</p>
+            <p>A positive integer selects fixed equal-area
+annuli. By default linear profiles use adaptive disks and custom
+profiles use ten fixed annuli.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>max_ld_evaluations</code></b>
+              (<code><span title="int">int</span></code>, default:
+                  <code>32</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Maximum number of uniform disks per adaptive
+epoch, including the full disk. Defaults to 32 and must be at least 4.</p>
           </div>
         </li>
     </ul>
@@ -1465,7 +1745,7 @@ center in Einstein radii, in the input frame, shape <code>(N,)</code>.</p>
             <p>Only returned with <code>return_info=True</code>.
 <code>info.roots_state.sample_num == 0</code> identifies point-source epochs.
 Disk diagnostics describe the outer contour. Check
-<code>info.error_state.exceed_flag</code> for overflow in any annulus.</p>
+<code>info.error_state.exceed_flag</code> for contour or radial capacity issues.</p>
           </div>
         </li>
     </ul>
@@ -1481,8 +1761,12 @@ these tolerances bounds the error in the shift or its derivatives.</p>
 <p>Autodiff holds the branch and mesh fixed. Point-source epochs have
 zero derivative with respect to <code>rho</code>. To check gradients, set
 <code>point_source_tol=None</code>, tighten <code>tol</code> and <code>retol</code>, and check
-<code>exceed_flag</code>. Increase <code>default_strategy</code> if capacity is exhausted.
-For limb darkening, also check convergence with <code>n_annuli</code>.
+<code>exceed_flag</code>. Increase <code>default_strategy</code> for contour overflow or
+<code>max_ld_evaluations</code> for radial nonconvergence.
+Limb darkening uses the same radial weights for flux and first moment
+before forming their ratio. See <a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a>
+for the radial error estimate and capacity controls. For fixed annuli,
+check convergence by increasing <code>n_annuli</code>.
 Derivatives may be singular at caustic contact.</p>
 <p>As in <a class="autorefs autorefs-internal" href="#microlux.point_astrometry"><code>microlux.point_astrometry</code></a>, the shift excludes lens and
 blend light. Automatic switching solves for images at the source

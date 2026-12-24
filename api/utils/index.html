@@ -749,8 +749,9 @@ radius's mesh.</p>
           <div class="doc-md-description">
             <p>Contour integration diagnostics. With limb
 darkening, these describe the outermost radius except
-<code>exceed_flag</code>, which is true if any annulus exceeds capacity.
-This flag does not estimate annulus discretization error.</p>
+<code>exceed_flag</code>, which is true if any disk or the radial integral
+exceeds capacity, and <code>limb_darkening</code>, which reports adaptive
+radial quadrature diagnostics. Fixed annuli have no radial estimate.</p>
           </div>
         </li>
     </ul>
@@ -906,7 +907,13 @@ This flag does not estimate annulus discretization error.</p>
               Bases: <code><span title="typing.NamedTuple">NamedTuple</span></code></p>
 
 
-        <p>Error_State is a NamedTuple that holds various attributes related to the error state in the adaptive sampling.</p>
+        <p>Error diagnostics for the contour and optional radial integral.</p>
+<p>The eighth field, <code>limb_darkening</code>, defaults to <code>None</code> for compatibility
+with seven-argument construction. Use named attributes when reading this
+tuple. Seven-value unpacking no longer works. Fixed annuli and uniform
+sources return <code>None</code> for this field. For adaptive disks, check both
+<code>limb_darkening.converged</code> and <code>limb_darkening.contour_exceeded</code> when
+<code>exceed_flag</code> is set.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -965,7 +972,113 @@ changes below <code>epsilon / 2</code>. This count is diagnostic only.</p>
               (<code><span title="bool">bool</span></code>)
           –
           <div class="doc-md-description">
-            <p>The flag indicating whether the current sampling number exceeds the length of the array.</p>
+            <p>Whether any contour or the radial integral ran out of capacity.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.Error_State.limb_darkening">limb_darkening</span></code></b>
+              (<code><a class="autorefs autorefs-internal" title="LimbDarkeningInfo (microlux.utils.LimbDarkeningInfo)" href="#microlux.LimbDarkeningInfo">LimbDarkeningInfo</a> | None</code>)
+          –
+          <div class="doc-md-description">
+            <p>Radial diagnostics for adaptive
+linear limb darkening. Point-source epochs use zero evaluations.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+  <div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div><hr />
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="microlux.LimbDarkeningInfo" class="doc doc-heading">
+            <code>microlux.LimbDarkeningInfo</code>
+
+
+<a href="#microlux.LimbDarkeningInfo" class="headerlink" title="Permanent link">¤</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="typing.NamedTuple">NamedTuple</span></code></p>
+
+
+        <p>Radial quadrature diagnostics for adaptive linear limb darkening.</p>
+<p>Point-source epochs have zero evaluations, zero error and target, and
+<code>converged=True</code>. A static zero coefficient takes the uniform-source path
+and has no radial diagnostics. A fitted coefficient traced through zero
+retains the radial mesh for differentiation.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.LimbDarkeningInfo.n_evaluations">n_evaluations</span></code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Number of uniform disks, including the outer disk.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.LimbDarkeningInfo.error">error</span></code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Radial stopping score in magnification units. The score
+uses at least <code>0.4</code> for the absolute Gamma weight, even at zero.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.LimbDarkeningInfo.target">target</span></code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Relative tolerance times the absolute full-disk
+magnification, or the absolute tolerance when <code>retol=0</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.LimbDarkeningInfo.converged">converged</span></code></b>
+              (<code><span title="bool">bool</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Whether the radial estimate reached its target.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="microlux.LimbDarkeningInfo.contour_exceeded">contour_exceeded</span></code></b>
+              (<code><span title="bool">bool</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Whether any disk ran out of contour capacity.</p>
           </div>
         </li>
     </ul>
