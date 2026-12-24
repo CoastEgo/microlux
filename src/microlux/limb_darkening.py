@@ -149,7 +149,10 @@ def _adaptive_disks(
     rows = jnp.arange(size)
     start = LimbDarkeningInfo(0, jnp.inf, 0.0, False, False)
     first_weights = jnp.zeros(size).at[:2].set(jnp.array([0.6, 0.4]))
-    strength = lax.stop_gradient(jnp.abs(gamma))
+    # dA/da still needs the disk contrast when Gamma vanishes. Resolve at
+    # least the mesh for a=0.5 (Gamma=0.4), including the inner contours.
+    # Only the controller uses this floor. The flux and moment use true Gamma.
+    strength = lax.stop_gradient(jnp.maximum(jnp.abs(gamma), 0.4))
 
     def evaluate(state):
         mesh, index, _, diag, outer = state

@@ -17,6 +17,25 @@ This representation needs only uniform-disk solves. The same operation
 on the unnormalized first moment gives the numerator of the centroid.
 Divide by the integrated flux once, after combining the disks.
 
+## Resolving weak limb darkening
+
+Write $B$ for the integral including the factor $3/2$. The coefficient
+derivative at fixed geometry is
+
+$$
+\frac{\partial A_\Gamma}{\partial a}
+=\frac{6}{(3-a)^2}\,[B-A(1)].
+$$
+
+At $a=0$ the flux is exactly $A(1)$, but its slope still depends on $B$.
+Weighting the error only by $|\Gamma|$ would accept the first finite
+estimate at zero, however tight the tolerance. For sampling decisions use
+$S=\max(|\Gamma|,0.4)$. This empirical floor reuses the resolution of
+$a=0.5$ for weaker profiles, including a fitted coefficient crossing zero.
+The same rule applies to fixed and fitted nonzero coefficients. A static
+zero can skip the integral entirely. See the
+[weak-profile comparison](../experiments/2026-12-24-weak-limb-darkening.md).
+
 ## Sampling the radius
 
 [The implementation](../src/microlux/limb_darkening.py) uses
@@ -34,7 +53,7 @@ between center and limb. With $A_f=A(1)$, $A_m=A(1/\sqrt2)$ and the
 existing point-source magnification $A_p$, the score is
 
 $$
-\frac{|\Gamma|}{5}\max\left\{
+\frac{S}{5}\max\left\{
 |A_f-2 A_m+A_p|,\frac{|A_f-A_p|}{3}\right\}.
 $$
 
@@ -86,12 +105,12 @@ This prioritization also follows the local refinement principle of
 
 ## What the tolerance measures
 
-Multiply the sum of scores by $|\Gamma|$. The radial target is the
+Multiply the sum of scores by $S$. The radial target is the
 relative tolerance times $|A_f|$, falling back to the absolute tolerance
 when the relative tolerance is zero. The full disk keeps its original
 contour tolerances. A smaller contribution can use a larger tolerance
 on the inner contour. The multiplier for both angular tolerances is
-$1/\operatorname{clip}(|\Gamma|r^3,1/8,1)$, capped to limit errors at
+$1/\operatorname{clip}(Sr^3,1/8,1)$, capped to limit errors at
 small radii. This weighting, spline scoring and two-disk stopping rule
 are numerical heuristics specific to microlux.
 

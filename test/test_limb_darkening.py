@@ -129,6 +129,11 @@ def test_adaptive_photometry_and_centroid():
     np.testing.assert_allclose(info.rho, 0.01)
     assert not info.error_state.exceed_flag.any()
 
+    # With relative control disabled, only the finite source has a radial target.
+    _, absolute = extended_light_curve(-z[:2], s[:2], 5.0, 0.01, 0.01, 0.0, **options)
+    assert not absolute.error_state.exceed_flag.any()
+    np.testing.assert_allclose(absolute.error_state.limb_darkening.target, [0.0, 0.01])
+
     flux, shift, astro = extended_astrometry(-z, s, 5.0, 0.01, 1e-3, 1e-4, **options)
     assert not astro.error_state.exceed_flag.any()
     np.testing.assert_allclose(flux, mag, rtol=1e-10)
@@ -165,6 +170,50 @@ def test_adaptive_limb_darkening_gradients():
         plus = _fold_reference(*(p + step))[0]
         minus = _fold_reference(*(p - step))[0]
         np.testing.assert_allclose(forward[i], (plus - minus) / (2 * h), rtol=5e-3)
+
+
+@pytest.mark.fast
+def test_weak_limb_darkening_coefficient_gradients():
+    # At a=0 the flux is uniform, but its derivative still needs the inner disks.
+    args = (jnp.array([0.036 + 0.262j]), 0.9, 0.2, 0.01)
+    options = dict(default_strategy=(60, 500), return_info=True)
+
+    def photometry(a, rt):
+        mag, info = extended_light_curve(
+            *args, 10 * rt, rt, limb_darkening=LinearLimbDarkening(a), **options
+        )
+        return mag[0], info.error_state.exceed_flag[0]
+
+    def astrometry(a, rt):
+        mag, shift, info = extended_astrometry(
+            *args,
+            10 * rt,
+            rt,
+            point_source_tol=None,
+            limb_darkening=LinearLimbDarkening(a),
+            **options,
+        )
+        return jnp.array(
+            [mag[0], shift[0].real, shift[0].imag]
+        ), info.error_state.exceed_flag[0]
+
+    def reference(a):
+        mag, shift = _fold_reference(0.01, a)
+        return np.array([mag, shift.real, shift.imag])
+
+    forward = jax.jit(jax.jacfwd(photometry, has_aux=True))
+    reverse = jax.jit(jax.jacrev(astrometry, has_aux=True))
+    for a in (0.0, 0.05, 0.15):
+        # The normalized law extends smoothly through zero for this difference.
+        h = 1e-4
+        expected = (reference(a + h) - reference(a - h)) / (2 * h)
+        for rt, bound in ((1e-3, 0.03), (1e-4, 0.005)):
+            dm, over = forward(a, rt)
+            grad, astro_over = reverse(a, rt)
+            assert not over and not astro_over
+            np.testing.assert_allclose([dm, grad[0]], expected[0], rtol=bound)
+            delta = np.linalg.norm(grad[1:] - expected[1:])
+            assert delta < bound * np.linalg.norm(expected[1:])
 
 
 @pytest.mark.fast

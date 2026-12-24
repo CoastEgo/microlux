@@ -209,7 +209,9 @@ def binary_mag(
             `info` is a [`MagnificationInfo`][microlux.MagnificationInfo].
         limb_darkening_coeff (float | None): Static linear intensity coefficient
             `a` as defined by [`microlux.LinearLimbDarkening`][]. The default
-            `None` gives a uniformly bright source.
+            `None` and a static zero give a uniformly bright source. To fit
+            `a`, construct the profile inside the differentiated function and
+            call [`microlux.extended_light_curve`][].
         n_annuli (int | None): Set a positive integer to use fixed equal-area
             annuli. Pass `10` to reproduce the previous default.
         max_ld_evaluations (int): Maximum number of uniform disks per adaptive
@@ -339,14 +341,19 @@ def extended_light_curve(
     Notes:
         The adaptive method integrates uniform disks using
         [Wang (2026), Eq. 7](https://arxiv.org/html/2607.12483v1).
-        It stops when the estimated absolute radial error falls below
+        It stops when the radial quadrature score reaches
         `retol * abs(A_full)`, or `tol` if `retol` is zero. Here `A_full` is
-        the uniform full-disk magnification. The full disk keeps the specified
-        contour tolerances. Inner disks can use up to eight times these
-        tolerances according to their radial weight.
+        the uniform full-disk magnification. To resolve the coefficient
+        derivative even near zero, the score and inner contour tolerances use
+        `max(abs(Gamma), 0.4)`. Flux and first moment use the actual `Gamma`.
+        The full disk keeps the specified contour tolerances. Inner disks can
+        use up to eight times these tolerances according to their radial weight.
 
         With `return_info=True`, inspect `info.error_state.limb_darkening`
-        for [`microlux.LimbDarkeningInfo`][]. If `converged` is false, increase
+        for [`microlux.LimbDarkeningInfo`][]. This field is `None` for fixed
+        annuli or uniform sources, including a static zero coefficient. A
+        traced coefficient still uses adaptive disks at zero.
+        If `converged` is false, increase
         `max_ld_evaluations`. If `contour_exceeded` is true, increase
         `default_strategy`. The returned magnification uses the last available
         mesh in either case. The radial estimate excludes contour error.
@@ -583,7 +590,8 @@ def extended_astrometry(
         Autodiff holds the branch and mesh fixed. Point-source epochs have
         zero derivative with respect to `rho`. To check gradients, set
         `point_source_tol=None`, tighten `tol` and `retol`, and check
-        `exceed_flag`. Increase `default_strategy` if capacity is exhausted.
+        `exceed_flag`. Increase `default_strategy` for contour overflow or
+        `max_ld_evaluations` for radial nonconvergence.
         Limb darkening uses the same radial weights for flux and first moment
         before forming their ratio. See [`microlux.extended_light_curve`][]
         for the radial error estimate and capacity controls. For fixed annuli,

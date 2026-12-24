@@ -37,11 +37,13 @@ class LimbDarkeningInfo(NamedTuple):
 
     Point-source epochs have zero evaluations, zero error and target, and
     `converged=True`. A static zero coefficient takes the uniform-source path
-    and has no radial diagnostics.
+    and has no radial diagnostics. A fitted coefficient traced through zero
+    retains the radial mesh for differentiation.
 
     Attributes:
         n_evaluations (int): Number of uniform disks, including the outer disk.
-        error (float): Estimated absolute radial quadrature error in magnification.
+        error (float): Radial stopping score in magnification units. The score
+            uses at least `0.4` for the absolute Gamma weight, even at zero.
         target (float): Relative tolerance times the absolute full-disk
             magnification, or the absolute tolerance when `retol=0`.
         converged (bool): Whether the radial estimate reached its target.
@@ -57,7 +59,14 @@ class LimbDarkeningInfo(NamedTuple):
 
 class Error_State(NamedTuple):
     """
-    Error_State is a NamedTuple that holds various attributes related to the error state in the adaptive sampling.
+    Error diagnostics for the contour and optional radial integral.
+
+    The eighth field, `limb_darkening`, defaults to `None` for compatibility
+    with seven-argument construction. Use named attributes when reading this
+    tuple. Seven-value unpacking no longer works. Fixed annuli and uniform
+    sources return `None` for this field. For adaptive disks, check both
+    `limb_darkening.converged` and `limb_darkening.contour_exceeded` when
+    `exceed_flag` is set.
 
     Attributes:
         mag (jax.Array): Current magnification values.
