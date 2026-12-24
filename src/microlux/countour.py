@@ -12,12 +12,12 @@ from .basic_function import (
 )
 from .error_estimator import error_sum
 from .solution import (
+    _match_initial,
     add_points,
     find_create_points,
     get_buried_error,
     get_poly_coff,
     get_real_roots,
-    get_sorted_roots,
 )
 from .utils import (
     Error_State,
@@ -292,14 +292,8 @@ def contour_init(
 
     buried_error = get_buried_error(ghost_roots_dis, sample_n, theta, rho)
 
-    sort_flag = jnp.where(jnp.arange(n_ite) < sample_n, False, True)[
-        :, None
-    ]  # 是否需要排序
-    sort_flag = sort_flag.at[0].set(True)  ### no need to sort first idx
-
-    indices_update, sort_flag = get_sorted_roots(roots, parity, sort_flag, n_ite)
-    roots = roots[jnp.arange(n_ite)[:, None], indices_update]
-    parity = parity[jnp.arange(n_ite)[:, None], indices_update]
+    roots, parity = _match_initial(roots, parity, sample_n)
+    sort_flag = jnp.ones((n_ite, 1), dtype=bool)
 
     Is_create = find_create_points(roots, parity, sample_n)
     roots_State = Iterative_State(

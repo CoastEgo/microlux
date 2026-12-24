@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from microlux.basic_function import get_parity, get_poly_coff
 from microlux.linear_sum_assignment import find_nearest
-from microlux.solution import get_real_roots, get_sorted_roots
+from microlux.solution import _match_initial, get_real_roots, get_sorted_roots
 from scipy.optimize import linear_sum_assignment
 
 
@@ -126,3 +126,24 @@ def test_image_sorting_without_new_points():
     columns, sorted_flags = get_sorted_roots(roots, parity, flags, 3)
     np.testing.assert_array_equal(columns[:, :3], np.tile(np.arange(3), (3, 1)))
     np.testing.assert_array_equal(sorted_flags, flags)
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize("rotate", [False, True])
+def test_initial_matching_agrees_with_sequential_matching(rotate):
+    images = np.tile([5j, 1, -1, np.nan, np.nan], (5, 1))
+    parity = np.tile([1.0, -1.0, -1.0, np.nan, np.nan], (5, 1))
+    if rotate:
+        # A half-turn exchanges the two negative images at the duplicate endpoint.
+        phase = np.exp(1j * np.arange(1, 3) * np.pi / 3)
+        images[1:3, 1:3] *= phase[:, None]
+        # Also exchange opposite parities at an interior node.
+        for field in (images, parity):
+            field[1, [0, 1]] = field[1, [1, 0]]
+    images[-1] = parity[-1] = np.nan
+    roots, signs = jnp.asarray(images), jnp.asarray(parity)
+    flags = jnp.array([[True], [False], [False], [False], [True]])
+    order, _ = get_sorted_roots(roots, signs, flags, len(roots))
+    actual = jax.jit(_match_initial)(roots, signs, 4)
+    for field, matched in zip((roots, signs), actual):
+        np.testing.assert_array_equal(matched, np.take_along_axis(field, order, axis=1))

@@ -11,7 +11,7 @@ from .basic_function import (
     get_poly_coff,
     verify,
 )
-from .linear_sum_assignment import find_nearest
+from .linear_sum_assignment import _matching_cost, find_nearest
 from .polynomial_solver import get_roots
 from .utils import (
     apply_insert,
@@ -146,6 +146,33 @@ def get_buried_error(ghost, sample_n, theta, rho):
     weight = change / jnp.where(saturated, 1.0, 4 * low)
     score = jnp.where(saturated, 1.0, jnp.where(change > low / 4, weight, 0.0))
     return jnp.pad(jnp.where(valid, score, 0.0)[:, None], ((1, 0), (0, 0)))
+
+
+def _match_initial(roots, parity, sample_n):
+    """Align a fresh contour, including its duplicated endpoint."""
+    size = len(roots)
+    order = jnp.tile(jnp.arange(5), (size, 1))
+    cost = _matching_cost(roots[:-1], parity[:-1], roots[1:], parity[1:])
+    diagonal = jnp.diagonal(cost, axis1=1, axis2=2)
+    # Consecutive solves share an initial guess. Check the entire chain for
+    # optimal identity assignments before propagating any permutations.
+    # A diagonal of row minima achieves the global lower bound. Identity
+    # also wins ties because it is the first enumerated permutation.
+    change = jnp.any(cost < diagonal[:, :, None], axis=(1, 2))
+    needs_matching = jnp.any(change & (jnp.arange(size - 1) < sample_n - 1))
+
+    def align(i, indices):
+        left = indices[i - 1]
+        columns = find_nearest(
+            roots[i - 1, left], parity[i - 1, left], roots[i], parity[i]
+        )
+        return indices.at[i].set(columns)
+
+    order = lax.cond(
+        needs_matching, lambda: lax.fori_loop(1, sample_n, align, order), lambda: order
+    )
+    rows = jnp.arange(size)[:, None]
+    return roots[rows, order], parity[rows, order]
 
 
 @partial(jax.jit, static_argnames=("max_unsorted_num",))
