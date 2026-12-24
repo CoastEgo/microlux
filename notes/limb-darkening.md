@@ -1,5 +1,8 @@
 # Adaptive linear limb darkening
 
+See the [experiment record](../experiments/2026-12-24-adaptive-limb-darkening.md)
+for the choice of quadrature, benchmark results and observed failure cases.
+
 For a linear intensity coefficient $a$, let $\Gamma=2a/(3-a)$.
 Write $A(r)$ for the magnification of a uniformly bright source of
 radius $\rho r$. From [Wang (2026), Eqs. 6–7](https://arxiv.org/html/2607.12483v1),

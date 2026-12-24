@@ -42,6 +42,8 @@ mag = binary_mag(*params, times, tol=1e-3, retol=1e-3)
 ## Documentation
 The [documentation](https://coastego.github.io/microlux/) includes runnable
 examples for parallax, orbital motion, and real-event fitting.
+See the [experiment index](experiments/README.md) for the evidence behind
+numerical choices and links to the corresponding derivations.
 
 
   

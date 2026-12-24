@@ -10,11 +10,18 @@ trajectory calculations in JAX.
 - Library code and API docstrings: [src/microlux/](src/microlux/).
 - Tests: [test/](test/).
 - Usage examples and API documentation: [docs/](docs/).
+- Current mathematical derivations and numerical assumptions: [notes/](notes/).
+- Dated decisions, evidence and limitations: [experiments/](experiments/README.md).
+- Local runs, exploratory code, large artifacts and logs: `.experiments/` (Git-ignored).
 - Development setup, formatting, testing, and documentation workflows:
   [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Rules
 
+- When adopting an experimental method or changing a default on experimental
+  evidence, include the decision record and its index entry in the same change.
+  Link to the derivation, retain the minimal reproduction instructions and
+  supporting scripts, and keep library code independent of experiment files.
 - Add `@pytest.mark.fast` to new routine regression tests, including accuracy
   and gradient tests, so CI does not silently skip them.
 - Keep intentionally slow or manual tests outside the `fast` selection.
