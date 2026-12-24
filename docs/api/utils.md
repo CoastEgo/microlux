@@ -8,3 +8,5 @@ Here are some utility classes that are used in the microlux library.
 ::: microlux.Iterative_State
 ---
 ::: microlux.Error_State
+---
+::: microlux.LimbDarkeningInfo

@@ -154,48 +154,25 @@ def test_extend_sorce(rho, q, s, retol=1e-3):
 @pytest.mark.fast
 @pytest.mark.parametrize("limb_a", limb_a_values)
 def test_limb_darkening(limb_a, rho=1e-2, q=0.2, s=0.9, retol=1e-3):
-    """
-    Test the limb darkening effect
-    """
-
-    z_centeral = get_caustic_permutation(rho, q, s, n_points=1000)
-
-    trajectory_n = z_centeral.shape[0]
-
-    ### change the coordinate system
-    VBBL = VBMicrolensing.VBMicrolensing()
-    VBBL.a1 = limb_a
-    VBBL.RelTol = retol
-    VBBL_mag = []
-    for i in range(trajectory_n):
-        VBBL_mag.append(
-            VBBL.BinaryMag2(s, q, z_centeral.real[i], z_centeral.imag[i], rho)
-        )
-    VBBL_mag = np.array(VBBL_mag)
-
-    limb_darkening_instance = LinearLimbDarkening(limb_a)
-    ## real time
-    Jaxmag = extended_light_curve(
-        z_centeral,  # Pass center-of-mass coordinates, extended_light_curve will handle to_lowmass transform
+    """Check adaptive disks against VBM's independent adaptive annulus method."""
+    z = get_caustic_permutation(rho, q, s, n_points=1000)
+    vbm = VBMicrolensing.VBMicrolensing()
+    vbm.a1 = limb_a
+    vbm.Tol = vbm.RelTol = 1e-6
+    reference = [
+        vbm.BinaryMagDark(s, q, u.real, u.imag, rho, 1e-6) for u in np.asarray(z)
+    ]
+    mag = extended_light_curve(
+        z,
         s,
         q,
         rho,
         tol=1e-2,
-        retol=1e-3,
+        retol=retol,
         default_strategy=DEFAULT_STRATEGY,
-        limb_darkening=limb_darkening_instance,
-        n_annuli=20,
+        limb_darkening=LinearLimbDarkening(limb_a),
     )
-    rel_error = np.abs(Jaxmag - VBBL_mag) / VBBL_mag
-    abs_error = np.abs(Jaxmag - VBBL_mag)
-    print(
-        "max relative error is {}, max absolute error is {}".format(
-            np.max(rel_error), np.max(abs_error)
-        )
-    )
-    assert np.allclose(
-        Jaxmag, VBBL_mag, rtol=0.05
-    )  # since the limb darkening relization currently is not adaptive, the error is larger than the tolerance, this will be fixed in the future.
+    np.testing.assert_allclose(mag, reference, rtol=2 * retol)
 
 
 if __name__ == "__main__":
