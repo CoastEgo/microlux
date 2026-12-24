@@ -20,6 +20,7 @@ from .solution import (
     get_real_roots,
 )
 from .utils import (
+    _packed_indices,
     Error_State,
     Iterative_State,
     MagnificationInfo,
@@ -81,7 +82,7 @@ def build_add_theta(theta, idx, add_number, max_add, max_total_num):
         add_number[:, None] + 1
     )
     valid = valid_idx[:, None] & (local_index <= add_number[:, None])
-    selected = jnp.where(valid.reshape(-1), size=max_total_num, fill_value=-1)[0]
+    selected = _packed_indices(valid, max_total_num)
     safe_selected = jnp.where(selected >= 0, selected, 0)
 
     add_theta = candidate_theta.reshape(-1)[safe_selected]
@@ -380,7 +381,7 @@ def while_body_fun(state):
     idx = lax.cond(
         jnp.sum(wanted) > k,
         prioritize,
-        lambda: jnp.where(wanted, size=k, fill_value=-1)[0],
+        lambda: _packed_indices(wanted, k),
     )
     ratio = relative[idx] / mag_State.epsilon_rel * jnp.sqrt(sample_n / 2)
     add_number = jnp.minimum(jnp.ceil(ratio**0.2).astype(int), max_add)

@@ -14,6 +14,7 @@ from .basic_function import (
 from .linear_sum_assignment import _matching_cost, find_nearest
 from .polynomial_solver import AE_roots0, get_roots, loop_body as solve_root
 from .utils import (
+    _packed_indices,
     apply_insert,
     get_insert_source_indices,
     Iterative_State,
@@ -164,7 +165,7 @@ def get_sorted_roots(roots, parity, sort_flag, max_unsorted_num):
     """Match new rows to their predecessors, then align each following old block."""
     identity = jnp.arange(roots.shape[1])
     indices = jnp.tile(identity, (roots.shape[0], 1))
-    rows = jnp.where(~sort_flag, size=max_unsorted_num, fill_value=-1)[0]
+    rows = _packed_indices(~sort_flag, max_unsorted_num)
 
     def match_row(pos, indices):
         k = rows[pos]
@@ -179,7 +180,7 @@ def get_sorted_roots(roots, parity, sort_flag, max_unsorted_num):
     # Previous boundaries permute both sides of the next match. Preserve their
     # order when breaking ties, including those between missing images.
     boundary = ((~sort_flag[:-1]) & sort_flag[1:]).reshape(-1)
-    ends = jnp.where(boundary, size=max_unsorted_num, fill_value=-1)[0]
+    ends = _packed_indices(boundary, max_unsorted_num)
     permutations = jnp.tile(identity, (max_unsorted_num + 1, 1))
 
     def match_boundary(pos, permutations):
@@ -322,9 +323,7 @@ def _classify_images(roots, zeta_l, theta, mask, s, m1, m2):
     real_roots = jnp.where(cond, jnp.nan + jnp.nan * 1j, roots)
     real_parity = jnp.where(cond, jnp.nan, parity)
     parity_sum = jnp.nansum(real_parity, axis=1)
-    idx_parity_wrong = jnp.where((parity_sum != -1) & mask, size=n_ite, fill_value=-1)[
-        0
-    ]  # parity计算出现错误的根的索引
+    idx_parity_wrong = _packed_indices((parity_sum != -1) & mask, n_ite)
     real_parity = update_parity(
         zeta_l, real_roots, nan_num, idx_parity_wrong, cond, s, m1, m2, real_parity
     )
@@ -444,14 +443,15 @@ def find_create_points(roots, parity, sample_n):
         Is_create (jnp.ndarray): the row and column index of the created or destroyed points
     """
     cond = jnp.isnan(roots)
-    Num_change_cond = jnp.diff(
-        cond, axis=0
-    )  # the roots at i is nan but the roots at i+1 is not nan/ the roots at i is not nan but the roots at i+1 is nan
-    idx_x, idx_y = jnp.where(
-        Num_change_cond & (jnp.arange(roots.shape[0] - 1) < (sample_n - 1))[:, None],
-        size=MAX_CAUSTIC_INTERSECT_NUM * 2,
-        fill_value=-2,
-    )  ## the index i can't be the last index
+    # Packing in row-major order keeps the two image slots of each
+    # creation or destruction adjacent. Exclude the edge into padding.
+    changes = jnp.diff(cond, axis=0)
+    live = jnp.arange(roots.shape[0] - 1) < sample_n - 1
+    entries = _packed_indices(changes & live[:, None], MAX_CAUSTIC_INTERSECT_NUM * 2)
+    row, column = divmod(entries, roots.shape[1])
+    # Keep the original sentinel negative even after the creation shift.
+    idx_x = jnp.where(entries < 0, -2, row)
+    idx_y = jnp.where(entries < 0, -2, column)
     shift = jnp.where(cond[idx_x, idx_y], 1, 0)
     idx_x_create = idx_x + shift
     Create_Destory = jnp.where(cond[idx_x, idx_y], 1, -1)

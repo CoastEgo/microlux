@@ -1,12 +1,43 @@
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from microlux.countour import build_add_theta
+from microlux.solution import find_create_points
 from microlux.utils import (
+    _packed_indices,
     apply_insert,
     custom_insert,
     get_insert_source_indices,
 )
+
+
+@pytest.mark.fast
+def test_packed_indices_keep_order_when_truncated_or_padded():
+    masks = jnp.array(
+        [
+            [[False, False, False], [False, False, False]],
+            [[False, True, False], [False, False, True]],
+            [[True, False, True], [False, True, False]],
+            [[False, True, True], [True, False, True]],
+        ]
+    )
+    pack = jax.jit(jax.vmap(lambda mask: _packed_indices(mask, 3)))
+    np.testing.assert_array_equal(
+        pack(masks), [[-1, -1, -1], [1, 5, -1], [0, 2, 4], [1, 2, 3]]
+    )
+
+
+@pytest.mark.fast
+def test_contour_crossings_keep_image_pairs_and_ignore_padding():
+    # Slots 1 and 4 appear at row 1 and disappear after row 2.
+    parity = jnp.tile(jnp.array([1, -1, -1, -1, 1.0]), (6, 1))
+    parity = parity.at[jnp.array([0, 3])[:, None], jnp.array([1, 4])].set(jnp.nan)
+    parity = parity.at[4:].set(jnp.nan)
+    roots = parity.astype(complex)
+    crossings = jax.jit(find_create_points)(roots, parity, 4)
+    np.testing.assert_array_equal(crossings[:, :2], [[1, 2], [1, 4], [4, 1], [1, -1]])
+    np.testing.assert_array_equal(crossings[:, 2:], 0)
 
 
 @pytest.mark.fast

@@ -172,6 +172,16 @@ def custom_insert(array, idx, add_array):
     return final_array
 
 
+def _packed_indices(mask, size):
+    """Return the first true flat indices in row-major order, padded with -1."""
+    flat = mask.ravel()
+    # Each true entry has a unique rank. Send false entries and any excess
+    # ranks outside the output so a single scatter both packs and truncates.
+    positions = jnp.where(flat, jnp.cumsum(flat, dtype=jnp.int_) - 1, size)
+    indices = jnp.full(size, -1, dtype=jnp.int_)
+    return indices.at[positions].set(jnp.arange(flat.size), mode="drop")
+
+
 def get_insert_source_indices(array_length, add_idx):
     """Build source indices for inserting a packed array in one gather."""
     add_idx = jnp.asarray(add_idx)
