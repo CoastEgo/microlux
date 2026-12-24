@@ -3,7 +3,6 @@ from typing import NamedTuple, Union
 
 import jax
 import jax.numpy as jnp
-from jax import lax
 
 
 MAX_CAUSTIC_INTERSECT_NUM = 15
@@ -200,44 +199,6 @@ def apply_insert(array, add_array, source_indices):
     """Apply precomputed insertion indices to one padded array."""
     combined = jnp.concatenate([array, add_array, array[-1:]], axis=0)
     return combined[source_indices]
-
-
-def delete_body(carry, k):
-    array, ite2, delidx = carry
-    mask = ite2 < delidx[k]
-    array = jnp.where(mask[:, None], array, jnp.roll(array, -1, axis=0))
-    delidx -= (~mask).any()
-    return (array, ite2, delidx), k
-
-
-def custom_delete(array, delidx):
-    """
-    custom defined delete function to delete the elements in the array without changing the shape of the array
-    """
-    fill_value = array[-1]
-    ite = jnp.arange(array.shape[0])
-    carry, _ = lax.scan(delete_body, (array, ite, delidx), jnp.arange(delidx.shape[0]))
-    array, _, _ = carry
-    array = jnp.where(
-        (ite < ite.size - (delidx < array.shape[0]).sum())[:, None], array, fill_value
-    )
-    return array
-
-
-def get_delete_source_indices(array_length, delidx):
-    """Build source indices for deleting packed rows in one gather."""
-    delidx = jnp.asarray(delidx)
-    valid = (delidx >= 0) & (delidx < array_length)
-    safe_idx = jnp.where(valid, delidx, 0)
-    delete_count = jnp.zeros(array_length, dtype=delidx.dtype)
-    delete_count = delete_count.at[safe_idx].add(valid.astype(delidx.dtype))
-    return jnp.where(delete_count == 0, size=array_length, fill_value=array_length)[0]
-
-
-def compact_delete(array, source_indices):
-    """Apply precomputed deletion indices to one padded array."""
-    padded = jnp.concatenate([array, array[-1:]], axis=0)
-    return padded[source_indices]
 
 
 def stop_grad_wrapper(func):

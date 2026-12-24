@@ -23,42 +23,24 @@ def assert_cached_partials(state):
         )
 
 
-def with_deleted_angle(original_roots, index):
-    def solve(*args):
-        roots, parity, ghost, outloop, coeff, source, angles, add_idx = original_roots(
-            *args
-        )
-        # Exercise the actual compaction helper deterministically, without
-        # depending on a rare platform-dependent root/parity failure.
-        valid = jnp.isfinite(angles[:, 0])
-        parity_sum = jnp.where(jnp.arange(len(angles)) == index, 0, -1)
-        _, angles, parity, roots, ghost, outloop, _, _, add_idx = (
-            solution.theta_remove_fun(
-                (
-                    valid.sum(),
-                    angles,
-                    parity,
-                    roots,
-                    ghost,
-                    outloop,
-                    parity_sum,
-                    valid,
-                    add_idx,
-                )
-            )
-        )
-        return roots, parity, ghost, outloop, coeff, source, angles, add_idx
+def force_deleted_angle(monkeypatch, index):
+    # Exercise the actual compaction helper deterministically without relying
+    # on a rare platform-dependent root/parity failure.
+    original = solution._compact_rows
 
-    return solve
+    def compact(remove, ambiguous, *rows):
+        return original(
+            remove.at[index].set(True), ambiguous.at[index].set(True), *rows
+        )
+
+    monkeypatch.setattr(solution, "_compact_rows", compact)
 
 
 @pytest.mark.fast
 @pytest.mark.parametrize("drop_first", [False, True])
 def test_initial_contour_reuses_first_images(monkeypatch, drop_first):
     if drop_first:
-        monkeypatch.setattr(
-            countour, "get_real_roots", with_deleted_angle(countour.get_real_roots, 0)
-        )
+        force_deleted_angle(monkeypatch, 0)
 
     # Trace locally so a patched solver cannot affect other cached calls.
     @jax.jit
@@ -184,9 +166,7 @@ def test_node_cache_follows_insert_delete_and_image_permutations(
         return jnp.take_along_axis(indices, order, axis=1), flags
 
     if delete_new_point:
-        monkeypatch.setattr(
-            solution, "get_real_roots", with_deleted_angle(solution.get_real_roots, 1)
-        )
+        force_deleted_angle(monkeypatch, 1)
     monkeypatch.setattr(solution, "get_sorted_roots", permute_images)
 
     @jax.jit
@@ -206,3 +186,48 @@ def test_node_cache_follows_insert_delete_and_image_permutations(
     assert int(roots.sample_num) == 27 + 3 - int(delete_new_point)
     assert int(outloop) == int(delete_new_point)
     assert_cached_partials(state._replace(roots=roots, node_partials=partials))
+
+
+@pytest.mark.fast
+def test_tiled_image_solver_preserves_sequential_warm_starts():
+    s, q, rho = 0.9, 0.2, 0.01
+    # Restarting the solver at a block boundary changes image order here.
+    center = 0.65 + 0.15j
+    idx = jnp.arange(25)
+    angles = jnp.linspace(0.1, 6.0, len(idx))[:, None]
+    sequential = jax.jit(solution.get_real_roots)
+    solve = jax.jit(solution._solve_new_points)
+    # End on a block boundary, in a partial block, or at the last buffer row.
+    for n in (8, 17, 25):
+        theta = jnp.where(idx[:, None] < n, angles, jnp.nan)
+        zeta = get_zeta_l(rho, center, theta)
+        coeff = solution.get_poly_coff(zeta, s, q / (1 + q))
+        roots, parity, ghost, removed, *_ = sequential(
+            coeff, zeta, theta, s, 1 / (1 + q), q / (1 + q), idx
+        )
+        images, cache, _, _, dropped = solve(idx, zeta, theta, rho, s, q)
+        assert dropped == removed == 0
+        expected = basic_partial(roots, theta, rho, q, s)
+        for a, b in zip((*images, *cache), (roots, parity, ghost, *expected)):
+            np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-11, equal_nan=True)
+
+
+@pytest.mark.fast
+def test_full_batch_compacts_all_failed_rows_on_one_ambiguity():
+    # Only the last failure is ambiguous. Both rows must be removed.
+    n = 16
+    row = jnp.arange(n)
+    remove = (row == 6) | (row == 15)
+    ambiguous = row == 15
+    theta = row[:, None].astype(float)
+    images = (theta + 1j, theta + 2, theta + 3)
+    partials = (theta + 4, theta + 5j, theta + 6)
+    roots, cache, angles, idx, dropped = jax.jit(solution._compact_rows)(
+        remove, ambiguous, images, partials, theta, row
+    )
+    assert dropped == 2
+    np.testing.assert_array_equal(idx[:-2], row[~remove])
+    np.testing.assert_array_equal(idx[-2:], [-1, -1])
+    for actual, original in zip((*roots, *cache, angles), (*images, *partials, theta)):
+        np.testing.assert_array_equal(actual[:-2], original[~remove])
+        assert np.isnan(actual[-2:]).all()

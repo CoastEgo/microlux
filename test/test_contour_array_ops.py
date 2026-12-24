@@ -4,10 +4,7 @@ import pytest
 from microlux.countour import build_add_theta
 from microlux.utils import (
     apply_insert,
-    compact_delete,
-    custom_delete,
     custom_insert,
-    get_delete_source_indices,
     get_insert_source_indices,
 )
 
@@ -44,28 +41,6 @@ def test_batch_insert_preserves_padding_values():
     source_indices = get_insert_source_indices(array.shape[0], add_idx)
     result = apply_insert(array, add_array, source_indices)
     expected = custom_insert(array, add_idx, add_array)
-
-    np.testing.assert_array_equal(result, expected)
-
-
-@pytest.mark.fast
-@pytest.mark.parametrize(
-    "delidx",
-    [
-        [10000, 10000],
-        [2, 10000],
-        [1, 3, 10000],
-        [1, 2, 3],
-        [0, 7, 10000],
-    ],
-)
-def test_batch_delete_matches_custom_delete(delidx):
-    array = jnp.arange(40, dtype=float).reshape(8, 5)
-    delidx = jnp.asarray(delidx)
-
-    source_indices = get_delete_source_indices(array.shape[0], delidx)
-    result = compact_delete(array, source_indices)
-    expected = custom_delete(array, delidx)
 
     np.testing.assert_array_equal(result, expected)
 

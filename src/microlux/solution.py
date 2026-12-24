@@ -12,11 +12,9 @@ from .basic_function import (
     verify,
 )
 from .linear_sum_assignment import _matching_cost, find_nearest
-from .polynomial_solver import get_roots
+from .polynomial_solver import AE_roots0, get_roots, loop_body as solve_root
 from .utils import (
     apply_insert,
-    compact_delete,
-    get_delete_source_indices,
     get_insert_source_indices,
     Iterative_State,
     MAX_CAUSTIC_INTERSECT_NUM,
@@ -27,26 +25,15 @@ jax.config.update("jax_enable_x64", True)
 
 
 def add_points(add_idx, add_zeta, add_theta, roots_State, node_partials, rho, s, q):
-    """
-    add the new points in the adaptive sampling scheme
-
-    """
+    """Insert new samples and keep cached derivatives aligned with the images."""
     sample_n, theta, roots, parity, ghost_roots_dis, sort_flag, Is_create = roots_State
-    m1, m2 = 1 / (1 + q), q / (1 + q)
-    add_coff = get_poly_coff(add_zeta, s, m2)
     (
-        add_roots,
-        add_parity,
-        add_ghost_roots,
-        outloop,
-        add_coff,
-        add_zeta,
+        (add_roots, add_parity, add_ghost_roots),
+        new_partials,
         add_theta,
         add_idx,
-    ) = get_real_roots(
-        add_coff, add_zeta, add_theta, s, m1, m2, add_idx
-    )  # 可能删掉不合适的根
-
+        outloop,
+    ) = _solve_new_points(add_idx, add_zeta, add_theta, rho, s, q)
     sample_n += (add_idx != -1).sum()
 
     ## insert the new samplings
@@ -64,11 +51,6 @@ def add_points(add_idx, add_zeta, add_theta, roots_State, node_partials, rho, s,
         insert_fun, original_list, add_list
     )
 
-    # Compute only after failed new points have been deleted/compacted. Reuse
-    # the roots' insertion map so old and new partials stay node-aligned.
-    new_partials = basic_partial(add_roots, add_theta, rho, q, s)
-    node_partials = jax.tree.map(insert_fun, node_partials, new_partials)
-
     buried_error = get_buried_error(ghost_roots_dis, sample_n, theta, rho)
 
     # reorder the whole roots and parity
@@ -81,9 +63,11 @@ def add_points(add_idx, add_zeta, add_theta, roots_State, node_partials, rho, s,
         jnp.arange(unsorted_parity.shape[0])[:, None], indices_update
     ]
 
-    # The image columns can change even for old nodes during matching.
+    # Fuse insertion and matching for the cached partials in one gather.
     node_partials = jax.tree.map(
-        lambda x: x[jnp.arange(x.shape[0])[:, None], indices_update], node_partials
+        lambda x, y: jnp.concatenate((x, y))[source_indices[:, None], indices_update],
+        node_partials,
+        new_partials,
     )
     Is_create = find_create_points(roots, parity, sample_n)
     return (
@@ -216,23 +200,97 @@ def get_sorted_roots(roots, parity, sort_flag, max_unsorted_num):
     return indices, sort_flag.at[:].set(True)
 
 
+def _compact_rows(remove, ambiguous, images, partials, theta, add_idx):
+    """Apply the parity failure rule once, across the entire batch."""
+
+    def compact(rows):
+        # A full batch has no spare row to use as padding after a deletion.
+        idx = jnp.where(~remove, size=len(remove), fill_value=len(remove))[0]
+
+        def take(x):
+            fill = -1 if jnp.issubdtype(x.dtype, jnp.integer) else jnp.nan
+            return jnp.take(x, idx, axis=0, mode="fill", fill_value=fill)
+
+        return (*jax.tree.map(take, rows), remove.sum())
+
+    return lax.cond(
+        (remove & ambiguous).any(),
+        compact,
+        lambda rows: (*rows, 0),
+        (images, partials, theta, add_idx),
+    )
+
+
 def get_real_roots(coff, zeta_l, theta, s, m1, m2, add_idx):
-    """
-    get the real roots and parity for the new points. This function contains the following steps:
-        1. get the roots of the polynomial
-        2. get the parity of the roots
-        3. verify the roots by putting the roots into the lens equation
-        4. select the roots by the relative criterion same as the VBBinaryLensing
-        5. find the wrong parity and fix it
-        6. delete the remaining wrong roots/parity
+    """Solve the initial batch and compact unresolved image rows."""
+    n = len(theta)
+    count = (~jnp.isnan(zeta_l)).any(axis=1).sum()
+    valid = jnp.arange(n) < count
+    roots = get_roots(n, jnp.where(valid[:, None], coff, 0.0))
+    images, remove, ambiguous = _classify_images(roots, zeta_l, theta, valid, s, m1, m2)
+    images, _, theta, add_idx, removed = _compact_rows(
+        remove, ambiguous, images, (), theta, add_idx
+    )
+    return (*images, removed, coff, zeta_l, theta, add_idx)
 
 
-    """
+def _solve_new_points(add_idx, zeta, theta, rho, s, q):
+    """Solve and differentiate only occupied blocks of the insertion buffer."""
+    # Most insertions fit in eight rows. Larger batches share the same scan.
+    width = 8
+    n = len(theta)
+    size = ((n + width - 1) // width) * width
+    count = (~jnp.isnan(zeta)).any(axis=1).sum()
+    m1, m2 = 1 / (1 + q), q / (1 + q)
 
-    n_ite = zeta_l.shape[0]
-    sample_n = (~jnp.isnan(zeta_l)).any(axis=1).sum()
-    mask = jnp.arange(n_ite) < sample_n
-    roots = get_roots(n_ite, jnp.where(mask[:, None], coff, 0.0))  # 求有效的根
+    # Form the coefficients on the original rows. Zero coefficients preserve
+    # the previous seed inside the last, possibly incomplete, block.
+    coeff = get_poly_coff(zeta, s, m2)
+    coeff = jnp.where((jnp.arange(n) < count)[:, None], coeff, 0.0)
+    padding = ((0, size - n), (0, 0))
+    coeff = jnp.pad(coeff, padding)
+    source = jnp.pad(zeta, padding, constant_values=jnp.nan)
+    angles = jnp.pad(theta, padding, constant_values=jnp.nan)
+
+    real = jnp.full((size, 5), jnp.nan)
+    complex_rows = jnp.full((size, 5), jnp.nan, dtype=complex)
+    images = (complex_rows, real, jnp.full((size, 2), jnp.nan))
+    partials = (real, complex_rows, real)
+    flags = jnp.zeros(size, dtype=bool)
+    buffers = (images, partials, flags, flags)
+
+    def solve_block(i, carry):
+        previous, buffers = carry
+        start = i * width
+
+        def read(x):
+            return lax.dynamic_slice_in_dim(x, start, width)
+
+        def write(x, values):
+            return lax.dynamic_update_slice_in_dim(x, values, start, axis=0)
+
+        # Keep the original sequential Aberth warm start across blocks.
+        previous, roots = lax.scan(solve_root, previous, read(coeff))
+        valid = start + jnp.arange(width) < count
+        t = read(angles)
+        images, remove, ambiguous = _classify_images(
+            roots, read(source), t, valid, s, m1, m2
+        )
+        partials = basic_partial(images[0], t, rho, q, s)
+        block = (images, partials, remove, ambiguous)
+        return previous, jax.tree.map(write, buffers, block)
+
+    _, buffers = lax.fori_loop(
+        0, (count + width - 1) // width, solve_block, (AE_roots0(coeff[0]), buffers)
+    )
+    images, partials, remove, ambiguous = jax.tree.map(lambda x: x[:n], buffers)
+    return _compact_rows(remove, ambiguous, images, partials, theta, add_idx)
+
+
+@jax.jit
+def _classify_images(roots, zeta_l, theta, mask, s, m1, m2):
+    """Select physical roots, repair parity and flag ambiguous rows."""
+    n_ite = len(theta)
     roots = jnp.where(mask[:, None], roots, jnp.nan)
     parity = get_parity(roots, s, m1, m2)
     error = verify(zeta_l, roots, s, m1, m2)
@@ -271,8 +329,7 @@ def get_real_roots(coff, zeta_l, theta, s, m1, m2, add_idx):
         zeta_l, real_roots, nan_num, idx_parity_wrong, cond, s, m1, m2, real_parity
     )
     parity_sum = jnp.nansum(real_parity, axis=1)
-    bad_parities_cond = parity_sum != -1
-    outloop = 0
+    remove = (parity_sum != -1) & mask
 
     # Near a critical curve a small quintic residual can still leave large
     # errors in the lens Jacobian. Polish only the selected physical images.
@@ -295,45 +352,7 @@ def get_real_roots(coff, zeta_l, theta, s, m1, m2, add_idx):
 
     real_roots = lax.cond(critical.any(), polish, lambda w: w, real_roots)
 
-    # delete the remaining wrong roots/parity
-    carry = lax.cond(
-        (bad_parities_cond & bad_roots_cond & mask).any(),
-        theta_remove_fun,
-        lambda x: x,
-        (
-            sample_n,
-            theta,
-            real_parity,
-            real_roots,
-            ghost_roots_dis,
-            outloop,
-            parity_sum,
-            mask,
-            add_idx,
-        ),
-    )
-    (
-        sample_n,
-        theta,
-        real_parity,
-        real_roots,
-        ghost_roots_dis,
-        outloop,
-        parity_sum,
-        _,
-        add_idx,
-    ) = carry
-
-    return (
-        real_roots,
-        real_parity,
-        ghost_roots_dis,
-        outloop,
-        coff,
-        zeta_l,
-        theta,
-        add_idx,
-    )
+    return (real_roots, real_parity, ghost_roots_dis), remove, bad_roots_cond
 
 
 def update_parity(
@@ -458,47 +477,4 @@ def find_create_points(roots, parity, sample_n):
 
     return jnp.stack(
         [critical_idx, critical_pos_idy, critical_neg_idy, Create_Destory[0::2]], axis=0
-    )
-
-
-def theta_remove_fun(carry):
-    """
-    remove the points with wrong parity
-    """
-    (
-        sample_n,
-        theta,
-        real_parity,
-        real_roots,
-        ghost_roots_dis,
-        outloop,
-        parity_sum,
-        mask,
-        add_idx,
-    ) = carry
-    n_ite = theta.shape[0]
-    cond = (parity_sum != -1) & mask
-    delidx = jnp.where(cond, size=n_ite, fill_value=10000)[0]
-
-    sample_n -= cond.sum()
-
-    delete_tree = [theta, real_parity, real_roots, ghost_roots_dis, add_idx[:, None]]
-    source_indices = get_delete_source_indices(n_ite, delidx)
-    theta, real_parity, real_roots, ghost_roots_dis, add_idx = jax.tree.map(
-        lambda x: compact_delete(x, source_indices), delete_tree
-    )
-    add_idx = add_idx[:, 0]
-
-    outloop += cond.sum()
-    # if the parity is still wrong, then delete the point
-    return (
-        sample_n,
-        theta,
-        real_parity,
-        real_roots,
-        ghost_roots_dis,
-        outloop,
-        parity_sum,
-        mask,
-        add_idx,
     )
