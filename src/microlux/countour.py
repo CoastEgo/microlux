@@ -411,12 +411,9 @@ def while_body_fun(state):
     ratio = relative[idx] / mag_State.epsilon_rel * jnp.sqrt(sample_n / 2)
     add_number = jnp.minimum(jnp.ceil(ratio**0.2).astype(int), max_add)
     add_number = jnp.where((idx == -1)[:, None], 0, add_number)
-    add_number = lax.cond(
-        add_number.sum() > budget,
-        lambda x: (x * (budget / x.sum())).astype(int),
-        lambda x: x,
-        add_number,
-    )
+    # With k <= budget, scaling down cannot round every request to zero.
+    scale = budget / jnp.maximum(budget, add_number.sum())
+    add_number = (add_number * scale).astype(int)
 
     def update_carry(carrylast):
         add_theta, idx_all = build_add_theta(
