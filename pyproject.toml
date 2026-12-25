@@ -1,17 +1,17 @@
 [project]
 name = "microlux"
-version = "0.4.0"
+version = "0.5.0"
 description = "A JAX-based package for microlensing binary lens"
 authors = [
     {name = "Haibin Ren", email = "rhb23@mails.tsinghua.edu.cn"},
 ]
 requires-python = ">=3.10"
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
 urls = {repository = "https://github.com/CoastEgo/microlux"}
 keywords = ["jax", "microlensing", "binary lens"]
 classifiers = [
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
 ]
 dependencies = [
@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 
