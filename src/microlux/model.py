@@ -165,7 +165,7 @@ def binary_mag(
     tol=1e-2,
     retol=0.001,
     *,
-    contour_capacities: tuple[int, ...] = (30, 60, 120, 480),
+    contour_capacities: tuple[int, ...] = (30, 60, 120, 600),
     return_info: bool = False,
     limb_darkening_coeff: float | None = None,
     n_annuli: int | None = None,
@@ -203,7 +203,7 @@ def binary_mag(
             Defaults to `1e-3`.
         contour_capacities (tuple): Strictly increasing integer buffer sizes.
             The first size must be at least 7. The default starts with 30
-            slots and refines at 60, 120 and 480.
+            slots and refines at 60, 120 and 600.
             Each additional stage compiles a separate loop. If
             `info.error_state.exceed_flag` is set, increase the capacity
             and recompute before using gradients.
@@ -301,7 +301,7 @@ def extended_light_curve(
     tol=1e-2,
     retol=0.001,
     *,
-    contour_capacities: tuple[int, ...] = (30, 60, 120, 480),
+    contour_capacities: tuple[int, ...] = (30, 60, 120, 600),
     return_info: bool = False,
     limb_darkening: AbstractLimbDarkening | None = None,
     n_annuli: int | None = None,
@@ -332,7 +332,7 @@ def extended_light_curve(
             Defaults to `1e-3`.
         contour_capacities (tuple): Strictly increasing integer buffer sizes.
             The first size must be at least 7. The default starts with 30
-            slots and refines at 60, 120 and 480.
+            slots and refines at 60, 120 and 600.
             Each additional stage compiles a separate loop. If
             `info.error_state.exceed_flag` is set, increase the capacity
             and recompute before using gradients.
