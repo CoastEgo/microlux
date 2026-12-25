@@ -18,7 +18,7 @@ rho_values = [1e-3]
 q_values = [1e-1, 1e-2, 1e-3]
 s_values = [0.6, 1.0, 1.4]
 limb_a_values = [0.5]
-DEFAULT_STRATEGY = (30, 30, 60, 120, 240, 480, 2000)
+CONTOUR_CAPACITIES = (30, 60, 120, 240, 480, 960, 2960)
 DEBUG_DIR = Path("picture/caustic_mag_debug")
 
 
@@ -45,7 +45,7 @@ def _save_local_light_curve_debug(
             rho,
             tol=1e-2,
             retol=retol,
-            default_strategy=DEFAULT_STRATEGY,
+            contour_capacities=CONTOUR_CAPACITIES,
         )
     )
 
@@ -106,7 +106,7 @@ def test_extend_sorce(rho, q, s, retol=1e-3):
             rho,
             s,
             q,
-            default_strategy=DEFAULT_STRATEGY,
+            contour_capacities=CONTOUR_CAPACITIES,
         )[0]
         Jax_mag.append(float(mag))
 
@@ -169,7 +169,7 @@ def test_limb_darkening(limb_a, rho=1e-2, q=0.2, s=0.9, retol=1e-3):
         rho,
         tol=1e-2,
         retol=retol,
-        default_strategy=DEFAULT_STRATEGY,
+        contour_capacities=CONTOUR_CAPACITIES,
         limb_darkening=LinearLimbDarkening(limb_a),
     )
     np.testing.assert_allclose(mag, reference, rtol=2 * retol)

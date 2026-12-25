@@ -6,11 +6,23 @@ import pytest
 import VBMicrolensing
 from matplotlib import gridspec
 from microlux import binary_mag, contour_integral, MagnificationInfo, to_lowmass
-from microlux.basic_function import get_poly_coff, get_zeta_l
+from microlux.basic_function import get_poly_coff, get_zeta_l, refine_gradient
 from microlux.solution import get_real_roots
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from scipy.optimize import approx_fprime
 from test_util import VBM_light_curve
+
+
+@pytest.mark.fast
+def test_implicit_image_derivative_at_zero_shear():
+    # At q = 1, s = 2, the image 1 + i*y maps to 1 + i*v on the symmetry axis.
+    # Inverting v = y - y/(1 + y**2) at y = 1 gives
+    # y = 1 + h - h**2/4 + 3*h**3/8 + O(h**4), with h = v - 1/2.
+    def image_y(v):
+        return refine_gradient(1 + 1j * v, 1.0, 2.0, 1.0 + 1j).imag
+
+    third = jax.grad(jax.grad(jax.grad(image_y)))
+    assert third(0.5) == pytest.approx(2.25, abs=1e-12)
 
 
 @pytest.mark.fast
@@ -24,7 +36,7 @@ def test_contour_source_curvature():
             rho=0.01,
             s=0.9,
             q=0.2,
-            default_strategy=(60,),
+            contour_capacities=(60,),
         )
         return jnp.stack((mag, jnp.log(mag)))
 
@@ -40,23 +52,25 @@ def test_contour_source_curvature():
 
 @pytest.mark.fast
 @pytest.mark.parametrize(
-    "zeta, tol, strategy, counts, exceeded",
+    "zeta, tol, capacities, counts, exceeded",
     [
-        pytest.param(0.62 + 0.2j, 1.0, (30, 30, 60), (27,), False, id="initial"),
+        pytest.param(0.62 + 0.2j, 1.0, (30, 60, 120), (27,), False, id="initial"),
         # A crossing that keeps the middle-layer mesh fixed under both FD steps.
         pytest.param(
-            0.714 + 0.262j, 1e-3, (30, 30, 60), range(31, 58), False, id="grow"
+            0.714 + 0.262j, 1e-3, (30, 60, 120), range(31, 58), False, id="grow"
         ),
         pytest.param(0.7145553 + 0.2613920j, 1e-3, (30,), (27,), True, id="rollback"),
     ],
 )
-def test_gradient_uses_selected_contour(zeta, tol, strategy, counts, exceeded):
+def test_gradient_uses_selected_contour(zeta, tol, capacities, counts, exceeded):
     params = jnp.array([zeta.real, zeta.imag, 0.01, 0.9, 0.2])
 
     @jax.jit
     def evaluate(params):
         x, y, rho, s, q = params
-        mag, info = contour_integral(x + 1j * y, tol, tol, rho, s, q, strategy)
+        mag, info = contour_integral(
+            x + 1j * y, tol, tol, rho, s, q, contour_capacities=capacities
+        )
         return mag, (
             info.roots_state.sample_num,
             info.error_state.exceed_flag,
@@ -72,7 +86,7 @@ def test_gradient_uses_selected_contour(zeta, tol, strategy, counts, exceeded):
     assert np.isfinite(forward).all() and np.isfinite(reverse).all()
     assert bool(flag) == exceeded
     assert int(count) in counts
-    assert theta.shape == (sum(strategy), 1)
+    assert theta.shape == (capacities[-1], 1)
     assert np.isfinite(theta[:count]).all()
     assert np.isnan(theta[count:]).all()
     np.testing.assert_allclose(mag, info_mag, rtol=1e-12)
@@ -113,7 +127,7 @@ def test_contour_gradient_after_magnification_plateau():
             rho=rho,
             s=1.03,
             q=0.22,
-            default_strategy=(30, 30, 60, 120),
+            contour_capacities=(30, 60, 120, 240),
         )
         return mag, info.error_state
 
@@ -160,7 +174,7 @@ def test_transverse_gradient_near_axial_cusp():
             rho=0.01,
             s=s,
             q=q,
-            default_strategy=(30, 30, 60, 120, 240),
+            contour_capacities=(30, 60, 120, 240, 480),
         )
         return mag, info.error_state.exceed_flag
 
@@ -185,7 +199,7 @@ def test_separation_gradient_at_critical_connection():
             rho=10**-3.4,
             s=s,
             q=q,
-            default_strategy=(30, 30, 60, 120),
+            contour_capacities=(30, 60, 120, 240),
         )
         return mag, info.error_state.exceed_flag
 

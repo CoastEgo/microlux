@@ -1,4 +1,5 @@
 from functools import partial
+from numbers import Integral
 from typing import NamedTuple, Tuple
 
 import jax
@@ -12,14 +13,15 @@ from .basic_function import (
 )
 from .error_estimator import error_sum
 from .solution import (
+    _match_initial,
     add_points,
     find_create_points,
     get_buried_error,
     get_poly_coff,
     get_real_roots,
-    get_sorted_roots,
 )
 from .utils import (
+    _packed_indices,
     Error_State,
     Iterative_State,
     MagnificationInfo,
@@ -81,7 +83,7 @@ def build_add_theta(theta, idx, add_number, max_add, max_total_num):
         add_number[:, None] + 1
     )
     valid = valid_idx[:, None] & (local_index <= add_number[:, None])
-    selected = jnp.where(valid.reshape(-1), size=max_total_num, fill_value=-1)[0]
+    selected = _packed_indices(valid, max_total_num)
     safe_selected = jnp.where(selected >= 0, selected, 0)
 
     add_theta = candidate_theta.reshape(-1)[safe_selected]
@@ -101,7 +103,8 @@ def _integral_on_mesh(geometry, roots_state, *, astrometry=False):
     # Use finite placeholders before differentiating through the padded contour.
     roots = jnp.where(mask, roots, 100.0)
     parity = jnp.where(mask, roots_state.parity, 0.0)
-    theta = jnp.where(mask, roots_state.theta, 0.0)
+    # Keep one angle per source node until we need to broadcast over images.
+    theta = jnp.where(jnp.isnan(roots_state.theta), 0.0, roots_state.theta)
     zeta_l = get_zeta_l(rho, x + 1j * y, theta)
     roots = refine_gradient(zeta_l, q, s, roots)
 
@@ -137,50 +140,76 @@ def _final_magnification_jvp(primals, tangents):
     return _final_magnification(*primals), jnp.vdot(partials, tangents[0])
 
 
-@partial(jax.jit, static_argnames=["default_strategy"])
-def contour_integral(
-    trajectory_l, tol, retol, rho, s, q, default_strategy=(60, 80, 150)
-) -> Tuple[jnp.ndarray, MagnificationInfo]:
-    """
-    Perform adaptive contour integration with pre-define shaped array.
-    This function is used to reduce the memory usage and improve the performance of the contour integration. The reason is that the optimal fixed array length
-    is hard to determine before the code runs which the basic requirement for JIT compilation. If the array length is too small, the adaptive contour integration will stop
-    early and the error will be larger than the tolerance. If the array length is too large, it will cause the waste of memory and time. This waste is linear with the array length.
-    So we use this pre-define shaped array to solve this problem.
+def _validate_contour_capacities(capacities):
+    """Check static buffer sizes before tracing the contour loops."""
+    if not isinstance(capacities, tuple) or not capacities:
+        raise ValueError("contour_capacities must be a nonempty tuple of integers")
+    if any(not isinstance(c, Integral) or isinstance(c, bool) for c in capacities):
+        raise TypeError("contour_capacities must contain only integers")
+    # Three spare slots and a closed polygon with at least three distinct nodes.
+    if capacities[0] < 7:
+        raise ValueError("contour_capacities must start with at least 7 slots")
+    if any(a >= b for a, b in zip(capacities, capacities[1:])):
+        raise ValueError("contour_capacities must be strictly increasing")
+    return tuple(map(int, capacities))
 
-    Derivatives use implicit image-root differentiation on the final selected
-    contour mesh, supporting forward- and reverse-mode autodiff. Adaptive mesh
-    selection is not differentiated.
+
+@partial(jax.jit, static_argnames=["contour_capacities"])
+def contour_integral(
+    trajectory_l,
+    tol,
+    retol,
+    rho,
+    s,
+    q,
+    *,
+    contour_capacities: tuple[int, ...] = (60, 140, 290),
+) -> Tuple[jnp.ndarray, MagnificationInfo]:
+    """Integrate one uniform source in the low-mass lens frame.
+
+    Each capacity after initialization adds a separately compiled refinement
+    loop. More stages can reduce work on short contours but increase compilation
+    time. The last capacity sets the length of the diagnostic arrays.
+
+    Forward and reverse derivatives use the final mesh and the implicit
+    lens equation. They hold the refinement decisions fixed.
+    Check convergence separately for gradients near a caustic.
 
     Args:
-        trajectory_l: Source position in the low-mass lens coordinate system.
-            For `0 < q <= 1`, convert center-of-mass coordinates with `to_lowmass`.
+        trajectory_l (complex): Source position in the low-mass lens frame.
+            Convert center-of-mass coordinates with `to_lowmass`.
+        tol (float): Absolute magnification tolerance.
+        retol (float): Relative magnification tolerance.
+        rho (float): Angular source radius in Einstein-radius units.
+        s (float): Projected lens separation in Einstein-radius units.
         q (float): Mass ratio in the low-mass frame, with `0 < q <= 1`. This
             low-level function does not exchange mass labels. Prefer
             [`microlux.extended_light_curve`][] for arbitrary positive input ratios.
             An existing internal position with `q > 1` transforms as
             `(trajectory_l, q) -> (s - trajectory_l, 1/q)`.
-        default_strategy: The default strategy for the contour integration. The array length will be added gradually according to this strategy.
-            For example, if the default_strategy is (60, 80, 150), the array length in each layer will be 60, 140, 290, respectively.
-
-    For other parameters: please see at [`microlux.binary_mag`][]
+        contour_capacities (tuple): Strictly increasing integer buffer sizes.
+            The first size must be at least 7. The initial mesh uses three
+            fewer samples than this size, including the closing endpoint.
+            For example, `(30, 60, 120, 480)` starts with 27 samples and
+            refines at capacities 60, 120 and 480. A single size disables
+            expansion.
 
     Returns:
-        result: A tuple `(magnification, info)`, where `info` is a
-            [`MagnificationInfo`][microlux.MagnificationInfo] for one epoch.
-
-    If the contour capacity is exhausted, `info.error_state.exceed_flag` is True and the requested
-    tolerance may be unmet. Increase `default_strategy` and recompute to allow further refinement.
+        tuple: Magnification and [`MagnificationInfo`][microlux.MagnificationInfo]
+            for one epoch. If `info.error_state.exceed_flag` is true, the
+            last available mesh may miss the requested tolerance. Increase
+            the capacity and recompute.
     """
 
-    return _contour_integral(trajectory_l, tol, retol, rho, s, q, default_strategy)
+    contour_capacities = _validate_contour_capacities(contour_capacities)
+    return _contour_integral(trajectory_l, tol, retol, rho, s, q, contour_capacities)
 
 
 def _contour_integral(
-    trajectory_l, tol, retol, rho, s, q, default_strategy, *, astrometry=False
+    trajectory_l, tol, retol, rho, s, q, contour_capacities, *, astrometry=False
 ):
-    initial_capacity = default_strategy[0]
-    total_capacity = sum(default_strategy)
+    initial_capacity = contour_capacities[0]
+    total_capacity = contour_capacities[-1]
     init_args = lax.stop_gradient((rho, s, q, trajectory_l, tol, retol))
     initial = contour_init(
         *init_args, inite=initial_capacity - 3, n_ite=initial_capacity
@@ -210,38 +239,40 @@ def _contour_integral(
         error = state.error._replace(mag=mag[None])
         return result, MagnificationInfo(trajectory_l, rho, s, q, roots, error)
 
+    last = len(contour_capacities) - 1
+
     def solve_layer(state, layer):
-        # Python unrolls the static strategy. Only a full layer runs the next one.
+        capacity = contour_capacities[layer]
         if layer:
-            state = _expand_contour_state(state, default_strategy[layer])
-        capacity = state.roots.theta.shape[0]
-        current, saved = lax.while_loop(cond_fun, while_body_fun, (state, state))
+            state = _expand_contour_state(state, capacity - len(state.roots.theta))
 
-        def out_of_space():
-            # The attempted insertion only updated the count. Resume from the
-            # last valid mesh, or return it with a warning at the final layer.
-            if layer + 1 < len(default_strategy):
-                return solve_layer(saved, layer + 1)
-            jax.debug.callback(
-                warn_length_not_enough, current.roots.sample_num, capacity
-            )
-            return finish(saved._replace(error=saved.error._replace(exceed_flag=True)))
+        def needs_refinement(carry):
+            current, requested = carry
+            return (requested < capacity - 2) & cond_fun(current)
 
-        return lax.cond(
-            current.roots.sample_num < capacity - 2,
-            lambda: finish(current),
-            out_of_space,
+        # A rejected insertion leaves the mesh and cached partials untouched.
+        # Only the requested count needs to survive for expansion or a warning.
+        current, requested = lax.while_loop(
+            needs_refinement,
+            lambda carry: while_body_fun(carry[0]),
+            (state, state.roots.sample_num),
         )
+        full = requested >= capacity - 2
+        if layer < last:
+            return lax.cond(
+                full, lambda: solve_layer(current, layer + 1), lambda: finish(current)
+            )
+        lax.cond(
+            full,
+            lambda: jax.debug.callback(warn_length_not_enough, requested, capacity),
+            lambda: None,
+        )
+        return finish(current._replace(error=current.error._replace(exceed_flag=full)))
 
-    # Starting at capacity - 3, even one insertion violates count < capacity - 2.
-    # A single layer still needs the attempted count for its overflow warning.
-    if len(default_strategy) == 1:
-        return solve_layer(initial, 0)
-    return lax.cond(
-        cond_fun((initial, initial)),
-        lambda: solve_layer(initial, 1),
-        lambda: finish(initial),
-    )
+    # Initial sampling normally leaves no space for the first insertion.
+    # The loop test handles an already-converged mesh without tracing a
+    # separate copy of the final integral and its derivatives.
+    return solve_layer(initial, min(1, last))
 
 
 @partial(jax.jit, static_argnames=("inite", "n_ite"))
@@ -288,14 +319,8 @@ def contour_init(
 
     buried_error = get_buried_error(ghost_roots_dis, sample_n, theta, rho)
 
-    sort_flag = jnp.where(jnp.arange(n_ite) < sample_n, False, True)[
-        :, None
-    ]  # 是否需要排序
-    sort_flag = sort_flag.at[0].set(True)  ### no need to sort first idx
-
-    indices_update, sort_flag = get_sorted_roots(roots, parity, sort_flag, n_ite)
-    roots = roots[jnp.arange(n_ite)[:, None], indices_update]
-    parity = parity[jnp.arange(n_ite)[:, None], indices_update]
+    roots, parity = _match_initial(roots, parity, sample_n)
+    sort_flag = jnp.ones((n_ite, 1), dtype=bool)
 
     Is_create = find_create_points(roots, parity, sample_n)
     roots_State = Iterative_State(
@@ -332,8 +357,6 @@ def contour_init(
 
 
 def cond_fun(carry):
-    carry, carrylast = carry
-    ## function to judge whether to continue the loop use relative error
     roots_State, mag_State = carry.roots, carry.error
     theta = roots_State.theta
     sample_n = roots_State.sample_num
@@ -343,7 +366,6 @@ def cond_fun(carry):
     mag = mag_State.mag
     outloop = mag_State.outloop
     K = 2
-    Max_array_length = jnp.shape(theta)[0]
     mini_interval = jnp.nanmin(jnp.abs(jnp.diff(theta, axis=0)))
     abs_mag_cond = jnp.nansum(error_hist) > epsilon
 
@@ -352,103 +374,55 @@ def cond_fun(carry):
     # At crossings, a small total error can hide a poorly resolved gradient.
     # Give ordinary e4 the same local budget used for inserting points.
     refine_e4 = carry.crossing_e4_peak > jnp.abs(mag[0]) * local_rel
-    # outloop is the number of loop whose add points have ambiguous parity or roots, in this situation we will delete this points and add outloop by 1,
-    # if outloop is larger than the threshold we stop the while loop
 
     loop = (
         rel_mag_cond
         & (mini_interval > 1e-14)
         & (outloop <= 2)
         & (abs_mag_cond | refine_e4)
-        & (sample_n < Max_array_length - 2)
     )
-    # jax.debug.print('{}',mag)
-    # jax.debug.print('sample n {}',sample_n)
-    # jax.debug.print('error sum {}',jnp.nansum(error_hist))
-    # jax.debug.print('abs mag cond {}',abs_mag_cond)
-    # jax.debug.print('rel mag cond {}',rel_mag_cond)
-    # jax.debug.print('mini interval {}',mini_interval)
-    # jax.debug.print('outloop {}',outloop)
-    # jax.debug.print('Max array length {}',Max_array_length)
-    # jax.debug.print('loop continue? {}',loop)
-    # jax.debug.print('---------------------------------')
-    # jax.debug.breakpoint()
-    # loop= ((rel_mag_cond ) & (mini_interval>1e-14)& (~outloop)& abs_mag_cond  & (sample_n<Max_array_length-5)[0])
-    # loop= (abs_mag_cond2&(mini_interval>1e-14)& (~outloop)& abs_mag_cond & (mag_diff_cond|(sample_n<Max_array_length/2)[0]) & (sample_n<Max_array_length-5)[0])
     return loop
 
 
-def while_body_fun(carry):
-    carry, carrylast = carry
-    carrylast = carry
-    ## function to add points, calculate the error and mag
-    trajectory_l, rho, s, q = carry.trajectory_l, carry.rho, carry.s, carry.q
-    roots_State, mag_State = carry.roots, carry.error
+def while_body_fun(state):
+    """Return the last valid mesh and the count requested before deletion."""
+    trajectory_l, rho, s, q = state.trajectory_l, state.rho, state.s, state.q
+    roots_State, mag_State = state.roots, state.error
     theta = roots_State.theta
-    epsilon_rel = mag_State.epsilon_rel
-    error_hist = mag_State.error_hist
-    mag = mag_State.mag
     sample_n = roots_State.sample_num
-
-    Max_add = 4
-    Max_array_length = jnp.shape(theta)[0]
-    Max_index_length = Max_array_length // 5
-    Max_total_num = Max_array_length // 2
-    K = 2
-    # 一次多个区间加点:
-
-    ### absolute error adding mode
-
-    # idx=jnp.where(error_hist>epsilon_rel/jnp.sqrt(sample_n),size=int(Max_array_length/5),fill_value=0)[0]
-    # add_number=jnp.ceil((error_hist[idx]/epsilon_rel*jnp.sqrt(sample_n))**0.2).astype(int)#至少要插入一个点，不包括相同的第一个
-
-    # relative error adding mode
-    # error_hist_sorted = jnp.sort(error_hist,axis=0)[::-1]
-    # sort_idx = jnp.argsort(error_hist,axis=0)[::-1]
-
-    # idx=jnp.where(error_hist_sorted/jnp.abs(mag)>epsilon_rel/jnp.sqrt(sample_n),size=int(Max_array_length),fill_value=-1)[0]
-    # #print('idx', idx_2)
-
-    # idx = sort_idx[idx].reshape(-1)
-    # idx = jnp.sort(idx)
-    # zerot_counts = jnp.sum(idx==0)
-    # idx = jnp.roll(idx,-zerot_counts)
-
-    wanted = (error_hist / jnp.abs(mag)) > (epsilon_rel / jnp.sqrt(sample_n / K))
+    error_hist = mag_State.error_hist
+    capacity = len(theta)
+    max_add = 4
+    k = capacity // 5
+    budget = capacity // 2
+    relative = error_hist / jnp.abs(mag_State.mag)
+    local_rel = mag_State.epsilon_rel / jnp.sqrt(sample_n / 2)
+    wanted = relative > local_rel
 
     def prioritize():
-        # Select exactly K intervals even when several errors tie at the cutoff.
+        # Break ties by index, then restore angular order.
         score = jnp.where(wanted[:, 0], error_hist[:, 0], -jnp.inf)
-        indices = lax.top_k(score, Max_index_length)[1]
-        return jnp.sort(indices).astype(jnp.int_)
+        return jnp.sort(lax.top_k(score, k)[1]).astype(jnp.int_)
 
     idx = lax.cond(
-        jnp.sum(wanted) > Max_index_length,
+        jnp.sum(wanted) > k,
         prioritize,
-        lambda: jnp.where(wanted, size=Max_index_length, fill_value=-1)[0],
+        lambda: _packed_indices(wanted, k),
     )
-
-    add_number = jnp.ceil(
-        (error_hist[idx] / jnp.abs(mag) / epsilon_rel * jnp.sqrt(sample_n / K)) ** 0.2
-    ).astype(int)  # 至少要插入一个点，不包括相同的第一个
-
+    ratio = relative[idx] / mag_State.epsilon_rel * jnp.sqrt(sample_n / 2)
+    add_number = jnp.minimum(jnp.ceil(ratio**0.2).astype(int), max_add)
     add_number = jnp.where((idx == -1)[:, None], 0, add_number)
-    add_number = jnp.where(add_number > Max_add, Max_add, add_number)
-    add_number = jax.lax.cond(
-        add_number.sum() > Max_total_num,
-        lambda x: (x * (Max_total_num / x.sum())).astype(int),
-        lambda x: x,
-        add_number,
-    )
-    # jax.debug.print('add_number {}/{}  idx length {}/{}  sample_n: {}',add_number.sum(),Max_total_num,(idx!=0).sum(),Max_index_length,sample_n[0])
+    # With k <= budget, scaling down cannot round every request to zero.
+    scale = budget / jnp.maximum(budget, add_number.sum())
+    add_number = (add_number * scale).astype(int)
 
     def update_carry(carrylast):
         add_theta, idx_all = build_add_theta(
             theta,
             idx,
             add_number,
-            max_add=Max_add,
-            max_total_num=Max_total_num,
+            max_add=max_add,
+            max_total_num=budget,
         )
         add_zeta_l = get_zeta_l(rho, trajectory_l, add_theta)
         roots_State_new, node_partials, buried_error, add_outloop = add_points(
@@ -478,21 +452,9 @@ def while_body_fun(carry):
             crossing_e4_peak=crossing_e4_peak,
         )
 
-    def no_update_carry(carrylast):
-        # Only record the capacity request. Roots and partials remain paired;
-        # the caller resumes or returns the saved state if this layer is full.
-        roots_State_new = carrylast.roots._replace(
-            sample_num=(sample_n + add_number.sum())
-        )
-        return carrylast._replace(roots=roots_State_new)
-
-    carry = lax.cond(
-        (sample_n + add_number.sum()) < (Max_array_length - 2),
-        update_carry,
-        no_update_carry,
-        carrylast,
-    )
-    return (carry, carrylast)
+    requested = sample_n + add_number.sum()
+    updated = lax.cond(requested < capacity - 2, update_carry, lambda x: x, state)
+    return updated, requested
 
 
 def update_mag(

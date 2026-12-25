@@ -41,7 +41,7 @@ def test_hidden_caustic_crossing_between_three_image_nodes():
         rho=0.003,
         s=1.57,
         q=4e-6,
-        default_strategy=(30, 30, 60, 120),
+        contour_capacities=(30, 60, 120, 240),
     )
     assert np.count_nonzero(info.roots_state.Is_create[3]) == 2
     assert not info.error_state.exceed_flag
@@ -103,7 +103,7 @@ def test_e4_can_override_absolute_tolerance_only_at_crossings(zeta, retol, refin
     errors = state.error.error_hist
     assert np.sum(errors) < state.error.epsilon
     assert np.max(errors) > abs(state.error.mag[0]) * retol / np.sqrt(27 / 2)
-    assert bool(cond_fun((state, state))) == refine
+    assert bool(cond_fun(state)) == refine
 
 
 @pytest.mark.fast

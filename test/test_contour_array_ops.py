@@ -1,15 +1,43 @@
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from microlux.countour import build_add_theta
+from microlux.solution import find_create_points
 from microlux.utils import (
+    _packed_indices,
     apply_insert,
-    compact_delete,
-    custom_delete,
     custom_insert,
-    get_delete_source_indices,
     get_insert_source_indices,
 )
+
+
+@pytest.mark.fast
+def test_packed_indices_keep_order_when_truncated_or_padded():
+    masks = jnp.array(
+        [
+            [[False, False, False], [False, False, False]],
+            [[False, True, False], [False, False, True]],
+            [[True, False, True], [False, True, False]],
+            [[False, True, True], [True, False, True]],
+        ]
+    )
+    pack = jax.jit(jax.vmap(lambda mask: _packed_indices(mask, 3)))
+    np.testing.assert_array_equal(
+        pack(masks), [[-1, -1, -1], [1, 5, -1], [0, 2, 4], [1, 2, 3]]
+    )
+
+
+@pytest.mark.fast
+def test_contour_crossings_keep_image_pairs_and_ignore_padding():
+    # Slots 1 and 4 appear at row 1 and disappear after row 2.
+    parity = jnp.tile(jnp.array([1, -1, -1, -1, 1.0]), (6, 1))
+    parity = parity.at[jnp.array([0, 3])[:, None], jnp.array([1, 4])].set(jnp.nan)
+    parity = parity.at[4:].set(jnp.nan)
+    roots = parity.astype(complex)
+    crossings = jax.jit(find_create_points)(roots, parity, 4)
+    np.testing.assert_array_equal(crossings[:, :2], [[1, 2], [1, 4], [4, 1], [1, -1]])
+    np.testing.assert_array_equal(crossings[:, 2:], 0)
 
 
 @pytest.mark.fast
@@ -44,28 +72,6 @@ def test_batch_insert_preserves_padding_values():
     source_indices = get_insert_source_indices(array.shape[0], add_idx)
     result = apply_insert(array, add_array, source_indices)
     expected = custom_insert(array, add_idx, add_array)
-
-    np.testing.assert_array_equal(result, expected)
-
-
-@pytest.mark.fast
-@pytest.mark.parametrize(
-    "delidx",
-    [
-        [10000, 10000],
-        [2, 10000],
-        [1, 3, 10000],
-        [1, 2, 3],
-        [0, 7, 10000],
-    ],
-)
-def test_batch_delete_matches_custom_delete(delidx):
-    array = jnp.arange(40, dtype=float).reshape(8, 5)
-    delidx = jnp.asarray(delidx)
-
-    source_indices = get_delete_source_indices(array.shape[0], delidx)
-    result = compact_delete(array, source_indices)
-    expected = custom_delete(array, delidx)
 
     np.testing.assert_array_equal(result, expected)
 

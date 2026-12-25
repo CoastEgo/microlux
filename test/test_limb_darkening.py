@@ -22,13 +22,19 @@ def test_limb_darkening_reports_inner_annulus_overflow():
     # An inner annulus exhausts its contour capacity while the outermost fits.
     trajectory = jnp.array([-0.007066376784505021 - 0.00021974509502707267j])
     s, q, rho = 1.0, 0.01, 0.001
-    strategy = (30, 30, 60, 120, 240)
+    capacities = (30, 60, 120, 240, 480)
     radius = rho * jnp.sqrt(jnp.arange(1, 11) / 10)
     flags = []
     with pytest.warns(UserWarning, match="No enough space"):
         for r in radius:
             _, state = contour_integral(
-                to_lowmass(s, q, trajectory[0]), 0.01, 0.001, r, s, q, strategy
+                to_lowmass(s, q, trajectory[0]),
+                0.01,
+                0.001,
+                r,
+                s,
+                q,
+                contour_capacities=capacities,
             )
             flags.append(bool(state.error_state.exceed_flag))
     assert any(flags[:-1]) and not flags[-1]
@@ -41,7 +47,7 @@ def test_limb_darkening_reports_inner_annulus_overflow():
                 rho,
                 tol=0.01,
                 retol=0.001,
-                default_strategy=strategy,
+                contour_capacities=capacities,
                 limb_darkening=LinearLimbDarkening(0.5),
                 n_annuli=10,
                 return_info=True,
@@ -112,7 +118,7 @@ def test_adaptive_photometry_and_centroid():
     z = jnp.array([1.0 + 0.9j, 0.041 + 0.244j, 0.036 + 0.262j])
     s = jnp.array([0.95, 0.9, 0.9])
     options = dict(
-        default_strategy=(60, 500),
+        contour_capacities=(60, 560),
         limb_darkening=LinearLimbDarkening(0.5),
         return_info=True,
     )
@@ -154,7 +160,7 @@ def test_adaptive_limb_darkening_gradients():
             rho,
             1e-3,
             1e-4,
-            default_strategy=(60, 500),
+            contour_capacities=(60, 560),
             limb_darkening=LinearLimbDarkening(a),
             return_info=True,
         )
@@ -176,7 +182,7 @@ def test_adaptive_limb_darkening_gradients():
 def test_weak_limb_darkening_coefficient_gradients():
     # At a=0 the flux is uniform, but its derivative still needs the inner disks.
     args = (jnp.array([0.036 + 0.262j]), 0.9, 0.2, 0.01)
-    options = dict(default_strategy=(60, 500), return_info=True)
+    options = dict(contour_capacities=(60, 560), return_info=True)
 
     def photometry(a, rt):
         mag, info = extended_light_curve(
@@ -219,7 +225,7 @@ def test_weak_limb_darkening_coefficient_gradients():
 @pytest.mark.fast
 def test_radial_limit_and_uniform_source():
     args = (0.0, 0.262, 1.0, 0.01, 0.2, 0.9, 0.0, jnp.array([0.036]))
-    options = dict(tol=1e-3, retol=1e-4, default_strategy=(60, 500), return_info=True)
+    options = dict(tol=1e-3, retol=1e-4, contour_capacities=(60, 560), return_info=True)
     with pytest.warns(UserWarning, match="max_ld_evaluations"):
         result = binary_mag(
             *args, limb_darkening_coeff=0.5, max_ld_evaluations=4, **options
@@ -246,9 +252,9 @@ def test_enclosed_caustic_and_inner_disk_overflow():
         ]
     )
     s, q, rho = 1.29, 3e-5, 0.005
-    strategy = (30, 30, 60, 120, 240)
+    capacities = (30, 60, 120, 240, 480)
     _, outer = contour_integral(
-        to_lowmass(s, q, z[0]), 0.01, 0.001, rho, s, q, strategy
+        to_lowmass(s, q, z[0]), 0.01, 0.001, rho, s, q, contour_capacities=capacities
     )
     assert not outer.error_state.exceed_flag
     with pytest.warns(UserWarning, match="No enough space"):
@@ -257,7 +263,7 @@ def test_enclosed_caustic_and_inner_disk_overflow():
             s,
             q,
             rho,
-            default_strategy=strategy,
+            contour_capacities=capacities,
             limb_darkening=LinearLimbDarkening(0.5),
             return_info=True,
         )
@@ -282,7 +288,7 @@ def test_custom_profile_retains_fixed_annuli():
             return 2 * r**2 - r**4
 
     args = (jnp.array([0.036 + 0.262j]), 0.9, 0.2, 0.01)
-    kw = dict(limb_darkening=Quadratic(0.5), default_strategy=(60, 500))
+    kw = dict(limb_darkening=Quadratic(0.5), contour_capacities=(60, 560))
     implicit, info = extended_light_curve(*args, **kw, return_info=True)
     explicit = extended_light_curve(*args, **kw, n_annuli=10)
     assert info.error_state.limb_darkening is None
@@ -298,7 +304,7 @@ def test_fitted_coefficient_stays_out_of_static_cache():
             0.2,
             0.01,
             limb_darkening=LinearLimbDarkening(a),
-            default_strategy=(30,),
+            contour_capacities=(30,),
         )
 
     with jax.checking_leaks():
@@ -315,7 +321,7 @@ def test_batched_disks_do_not_warn_when_they_fit():
             0.9,
             0.2,
             0.01,
-            default_strategy=(60, 500),
+            contour_capacities=(60, 560),
             limb_darkening=profile,
             max_ld_evaluations=16,
             return_info=True,

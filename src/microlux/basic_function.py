@@ -60,27 +60,27 @@ def Quadrupole_test(rho, s, q, zeta, z, cond, tol=1e-2):
     cG = 3
     cP = 4  # tunable parameters vbbl 2018 + version=3.6.2 choose cQ=3,cG=miu_G (vbbl typo) ,cP=4
 
-    # basic derivatives
-    fz0 = lambda z: -m1 / (z - s) - m2 / z
-    fz1 = lambda z: m1 / (z - s) ** 2 + m2 / z**2
-    fz2 = lambda z: -2 * m1 / (z - s) ** 3 - 2 * m2 / z**3
-    fz3 = lambda z: 6 * m1 / (z - s) ** 4 + 6 * m2 / z**4
-    J = lambda z: 1 - fz1(z) * jnp.conj(fz1(z))
+    # Reuse both reciprocals in the deflection and its derivatives.
+    a, b = 1 / (z - s), 1 / z
+    f0 = -m1 * a - m2 * b
+    f1 = m1 * a**2 + m2 * b**2
+    f2 = -2 * (m1 * a**3 + m2 * b**3)
+    f3 = 6 * (m1 * a**4 + m2 * b**4)
+    J = 1 - dot_product(f1, f1)
 
-    ####Quadrupole test
+    # Quadrupole and cusp tests
+    shared = 3 * jnp.conj(f1) ** 3 * f2**2
     miu_Q = jnp.abs(
         -2
         * jnp.real(
-            3 * jnp.conj(fz1(z)) ** 3 * fz2(z) ** 2
-            - (3 - 3 * J(z) + J(z) ** 2 / 2) * jnp.abs(fz2(z)) ** 2
-            + J(z) * jnp.conj(fz1(z)) ** 2 * fz3(z)
+            shared
+            - (3 - 3 * J + J**2 / 2) * dot_product(f2, f2)
+            + J * jnp.conj(f1) ** 2 * f3
         )
-        / (J(z) ** 5)
+        / J**5
     )
-
-    # cusp test
-    miu_C = jnp.abs(jnp.imag(3 * jnp.conj(fz1(z)) ** 3 * fz2(z) ** 2) / (J(z) ** 5))
-    mag = jnp.sum(jnp.where(cond, jnp.abs(1 / J(z)), 0), axis=1)
+    miu_C = jnp.abs(jnp.imag(shared) / J**5)
+    mag = jnp.sum(jnp.where(cond, jnp.abs(1 / J), 0), axis=1)
     cond1 = (
         jnp.sum(jnp.where(cond, (miu_Q + miu_C), 0), axis=1)
         * cQ
@@ -88,11 +88,12 @@ def Quadrupole_test(rho, s, q, zeta, z, cond, tol=1e-2):
         < tol
     )
 
-    ####ghost image test
-    zwave = jnp.conj(zeta) - fz0(z)
-    J_wave = 1 - fz1(z) * fz1(zwave)
-    J3 = J_wave * fz2(jnp.conj(z)) * fz1(z)
-    miu_G = jnp.abs((J3 - jnp.conj(J3) * fz1(zwave)) / (J(z) * J_wave**2))
+    # Ghost image test
+    zwave = jnp.conj(zeta) - f0
+    f1_wave = m1 / (zwave - s) ** 2 + m2 / zwave**2
+    J_wave = 1 - f1 * f1_wave
+    J3 = J_wave * jnp.conj(f2) * f1
+    miu_G = jnp.abs((J3 - jnp.conj(J3) * f1_wave) / (J * J_wave**2))
     miu_G = jnp.where(cond, 0, miu_G)
     cond2 = ((rho + 1e-3) * miu_G * cG < 1).all(axis=1)  # all() is same with VBBL code
 
@@ -159,8 +160,14 @@ def get_poly_coff(zeta_l, s, m2):
     return coff
 
 
+def _unit_circle(theta):
+    # The contour angle is real. Use the same direction for the source
+    # position, angular derivatives and ghost-image slopes.
+    return jax.lax.complex(jnp.cos(theta), jnp.sin(theta))
+
+
 def get_zeta_l(rho, trajectory_centroid_l, theta):  # 获得等高线采样的zeta
-    zeta_l = trajectory_centroid_l + rho * jnp.exp(1j * theta)
+    zeta_l = trajectory_centroid_l + rho * _unit_circle(theta)
     return zeta_l
 
 
@@ -182,25 +189,31 @@ def dot_product(a, b):
     return jnp.real(a) * jnp.real(b) + jnp.imag(a) * jnp.imag(b)
 
 
+def _lens_terms(z, q, s):
+    a, b = 1 / (z - s), 1 / z
+    k = jnp.conj(a**2 + q * b**2) / (1 + q)
+    # Squaring the components keeps higher derivatives smooth at zero shear.
+    return a, b, k, 1 - dot_product(k, k)
+
+
 def basic_partial(z, theta, rho, q, s):
     """
 
     basic partial derivatives of the lens equation with respect to zeta, z, and theta used in the error estimation.
 
     """
-    z_c = jnp.conj(z)
-    parZetaConZ = 1 / (1 + q) * (1 / (z_c - s) ** 2 + q / z_c**2)
-    par2ConZetaZ = -2 / (1 + q) * (1 / (z - s) ** 3 + q / (z) ** 3)
-    de_zeta = 1j * rho * jnp.exp(1j * theta)
-    detJ = 1 - jnp.abs(parZetaConZ) ** 2
+    a, b, parZetaConZ, detJ = _lens_terms(z, q, s)
+    par2ConZetaZ = -2 / (1 + q) * (a**3 + q * b**3)
+    direction = _unit_circle(theta)
+    de_zeta = 1j * rho * direction
     de_z = (de_zeta - parZetaConZ * jnp.conj(de_zeta)) / detJ
     deXProde2X = (rho**2 + jnp.imag(de_z**2 * de_zeta * par2ConZetaZ)) / detJ
 
     # Always compute D' for e4: gradients can be under-resolved near a caustic
     # even when the source boundary has no image creation or destruction.
-    de2_zeta = -rho * jnp.exp(1j * theta)
-    de2_zetaConj = -rho * jnp.exp(-1j * theta)
-    par3ConZetaZ = 6 / (1 + q) * (1 / (z - s) ** 4 + q / (z) ** 4)
+    de2_zeta = -rho * direction
+    de2_zetaConj = jnp.conj(de2_zeta)
+    par3ConZetaZ = 6 / (1 + q) * (a**4 + q * b**4)
     de2_z = (
         de2_zeta
         - jnp.conj(par2ConZetaZ) * jnp.conj(de_z) ** 2
@@ -240,14 +253,12 @@ def refine_gradient_jvp(primals, tangents):
 
     # Keep the implicit derivative of z when this JVP is differentiated again.
     z = refine_gradient(zeta, q, s, z)
-    z_c = jnp.conj(z)
-    parZetaConZ = 1 / (1 + q) * (1 / (z_c - s) ** 2 + q / z_c**2)
-    detJ = 1 - jnp.abs(parZetaConZ) ** 2
+    a, b, parZetaConZ, detJ = _lens_terms(z, q, s)
 
-    parZetaq = 1 / (1 + q) ** 2 * (1 / (z_c - s) - 1 / z_c)
+    parZetaq = 1 / (1 + q) ** 2 * jnp.conj(a - b)
     add_item_q = tangent_q * (parZetaq - jnp.conj(parZetaq) * parZetaConZ)
 
-    parZetas = -1 / (1 + q) / (z_c - s) ** 2
+    parZetas = -1 / (1 + q) * jnp.conj(a**2)
     add_item_s = tangent_s * (parZetas - jnp.conj(parZetas) * parZetaConZ)
 
     tangent_z2 = (

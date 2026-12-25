@@ -23,42 +23,24 @@ def assert_cached_partials(state):
         )
 
 
-def with_deleted_angle(original_roots, index):
-    def solve(*args):
-        roots, parity, ghost, outloop, coeff, source, angles, add_idx = original_roots(
-            *args
-        )
-        # Exercise the actual compaction helper deterministically, without
-        # depending on a rare platform-dependent root/parity failure.
-        valid = jnp.isfinite(angles[:, 0])
-        parity_sum = jnp.where(jnp.arange(len(angles)) == index, 0, -1)
-        _, angles, parity, roots, ghost, outloop, _, _, add_idx = (
-            solution.theta_remove_fun(
-                (
-                    valid.sum(),
-                    angles,
-                    parity,
-                    roots,
-                    ghost,
-                    outloop,
-                    parity_sum,
-                    valid,
-                    add_idx,
-                )
-            )
-        )
-        return roots, parity, ghost, outloop, coeff, source, angles, add_idx
+def force_deleted_angle(monkeypatch, index):
+    # Exercise the actual compaction helper deterministically without relying
+    # on a rare platform-dependent root/parity failure.
+    original = solution._compact_rows
 
-    return solve
+    def compact(remove, ambiguous, *rows):
+        return original(
+            remove.at[index].set(True), ambiguous.at[index].set(True), *rows
+        )
+
+    monkeypatch.setattr(solution, "_compact_rows", compact)
 
 
 @pytest.mark.fast
 @pytest.mark.parametrize("drop_first", [False, True])
 def test_initial_contour_reuses_first_images(monkeypatch, drop_first):
     if drop_first:
-        monkeypatch.setattr(
-            countour, "get_real_roots", with_deleted_angle(countour.get_real_roots, 0)
-        )
+        force_deleted_angle(monkeypatch, 0)
 
     # Trace locally so a patched solver cannot affect other cached calls.
     @jax.jit
@@ -100,7 +82,8 @@ def test_refinement_prioritizes_largest_errors_in_angular_order(scores):
     hist = jnp.zeros_like(state.error.error_hist).at[1:9, 0].set(errors)
     state = state._replace(error=state.error._replace(error_hist=hist))
 
-    refined, _ = jax.jit(while_body_fun)((state, state))
+    step = jax.jit(while_body_fun)
+    refined, _ = step(state)
     angles = np.asarray(refined.roots.theta[: refined.roots.sample_num, 0])
     assert np.all(np.diff(angles) > 0)
     original = np.searchsorted(angles, state.roots.theta[:9, 0])
@@ -109,35 +92,68 @@ def test_refinement_prioritizes_largest_errors_in_angular_order(scores):
 
 
 @pytest.mark.fast
+@pytest.mark.parametrize(
+    "capacities, error, message",
+    [
+        ((), ValueError, "nonempty"),
+        ((6,), ValueError, "at least 7"),
+        ((30, 60, 60), ValueError, "strictly increasing"),
+        ((30, 60, 48), ValueError, "strictly increasing"),
+        ((30, 60.5), TypeError, "integers"),
+    ],
+)
+def test_invalid_contour_capacities(capacities, error, message):
+    with pytest.raises(error, match=f"contour_capacities.*{message}"):
+        contour_integral(
+            0.7 + 0.2j, 0.01, 0.001, 0.01, 0.9, 0.2, contour_capacities=capacities
+        )
+
+
+@pytest.mark.fast
+def test_custom_capacities_trace_each_refinement_layer(monkeypatch):
+    capacities = []
+
+    def record_step(state):
+        capacities.append(len(state.roots.theta))
+        return while_body_fun(state)
+
+    monkeypatch.setattr(countour, "while_body_fun", record_step)
+    # Trace the patched loop even if this schedule is already in the JIT cache.
+    jax.eval_shape(
+        lambda z: contour_integral.__wrapped__(
+            z, 0.01, 0.001, 0.01, 0.9, 0.2, contour_capacities=(30, 48, 80, 140, 240)
+        ),
+        0.7 + 0.2j,
+    )
+    assert capacities == [48, 80, 140, 240]
+
+
+@pytest.mark.fast
 def test_node_cache_follows_growth_and_capacity_rollback():
     rho, s, q, zeta = 0.01, 0.9, 0.2, 0.7145553 + 0.2613920j
     initial = contour_init(rho, s, q, zeta, 1e-3, 1e-3, inite=27, n_ite=30)
     assert_cached_partials(initial)
     step = jax.jit(while_body_fun)
-    requested, saved = step((initial, initial))
-    assert requested.roots.sample_num >= 28  # This layer cannot fit the new nodes.
+    saved, requested = step(initial)
+    assert requested >= 28  # This layer cannot fit the new nodes.
     for original, rollback in zip(jax.tree.leaves(initial), jax.tree.leaves(saved)):
         np.testing.assert_array_equal(original, rollback)
-    assert_cached_partials(requested)
     assert_cached_partials(saved)
 
-    # Expanding both the requested and saved states must preserve their caches.
-    assert_cached_partials(_expand_contour_state(requested, 90))
-    current = saved = _expand_contour_state(saved, 90)
+    current = _expand_contour_state(saved, 90)
     assert_cached_partials(current)
     steps = 0
-    while bool(cond_fun((current, saved))):
-        current, saved = step((current, saved))
+    while bool(cond_fun(current)):
+        current, _ = step(current)
         assert_cached_partials(current)
-        assert_cached_partials(saved)
         steps += 1
         assert steps < 20
     assert 27 < current.roots.sample_num < 118
 
     # The public result rolls back as a whole and never exposes the cache.
-    with pytest.warns(UserWarning, match=rf"{int(requested.roots.sample_num)} vs 28"):
+    with pytest.warns(UserWarning, match=rf"{int(requested)} vs 28"):
         mag, info = jax.block_until_ready(
-            contour_integral(zeta, 1e-3, 1e-3, rho, s, q, (30,))
+            contour_integral(zeta, 1e-3, 1e-3, rho, s, q, contour_capacities=(30,))
         )
     assert isinstance(info, MagnificationInfo)
     assert len(info) == 6
@@ -170,9 +186,7 @@ def test_node_cache_follows_insert_delete_and_image_permutations(
         return jnp.take_along_axis(indices, order, axis=1), flags
 
     if delete_new_point:
-        monkeypatch.setattr(
-            solution, "get_real_roots", with_deleted_angle(solution.get_real_roots, 1)
-        )
+        force_deleted_angle(monkeypatch, 1)
     monkeypatch.setattr(solution, "get_sorted_roots", permute_images)
 
     @jax.jit
@@ -192,3 +206,48 @@ def test_node_cache_follows_insert_delete_and_image_permutations(
     assert int(roots.sample_num) == 27 + 3 - int(delete_new_point)
     assert int(outloop) == int(delete_new_point)
     assert_cached_partials(state._replace(roots=roots, node_partials=partials))
+
+
+@pytest.mark.fast
+def test_tiled_image_solver_preserves_sequential_warm_starts():
+    s, q, rho = 0.9, 0.2, 0.01
+    # Restarting the solver at a block boundary changes image order here.
+    center = 0.65 + 0.15j
+    idx = jnp.arange(25)
+    angles = jnp.linspace(0.1, 6.0, len(idx))[:, None]
+    sequential = jax.jit(solution.get_real_roots)
+    solve = jax.jit(solution._solve_new_points)
+    # End on a block boundary, in a partial block, or at the last buffer row.
+    for n in (8, 17, 25):
+        theta = jnp.where(idx[:, None] < n, angles, jnp.nan)
+        zeta = get_zeta_l(rho, center, theta)
+        coeff = solution.get_poly_coff(zeta, s, q / (1 + q))
+        roots, parity, ghost, removed, *_ = sequential(
+            coeff, zeta, theta, s, 1 / (1 + q), q / (1 + q), idx
+        )
+        images, cache, _, _, dropped = solve(idx, zeta, theta, rho, s, q)
+        assert dropped == removed == 0
+        expected = basic_partial(roots, theta, rho, q, s)
+        for a, b in zip((*images, *cache), (roots, parity, ghost, *expected)):
+            np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-11, equal_nan=True)
+
+
+@pytest.mark.fast
+def test_full_batch_compacts_all_failed_rows_on_one_ambiguity():
+    # Only the last failure is ambiguous. Both rows must be removed.
+    n = 16
+    row = jnp.arange(n)
+    remove = (row == 6) | (row == 15)
+    ambiguous = row == 15
+    theta = row[:, None].astype(float)
+    images = (theta + 1j, theta + 2, theta + 3)
+    partials = (theta + 4, theta + 5j, theta + 6)
+    roots, cache, angles, idx, dropped = jax.jit(solution._compact_rows)(
+        remove, ambiguous, images, partials, theta, row
+    )
+    assert dropped == 2
+    np.testing.assert_array_equal(idx[:-2], row[~remove])
+    np.testing.assert_array_equal(idx[-2:], [-1, -1])
+    for actual, original in zip((*roots, *cache, angles), (*images, *partials, theta)):
+        np.testing.assert_array_equal(actual[:-2], original[~remove])
+        assert np.isnan(actual[-2:]).all()

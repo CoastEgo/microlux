@@ -15,13 +15,20 @@ jax.config.update("jax_enable_x64", True)
 _IMAGE_PERMUTATIONS = tuple(permutations(range(5)))
 
 
+def _matching_cost(array1, parity1, array2, parity2):
+    distance = jnp.abs(array2[..., None, :] - array1[..., :, None])
+    cost = distance + 5 * jnp.abs(parity2[..., None, :] - parity1[..., :, None])
+    return jnp.where(jnp.isnan(cost), 100, cost)
+
+
+@jax.jit
 def find_nearest(array1, parity1, array2, parity2):
     """Return a minimum-cost permutation of the five binary-lens image slots."""
-    cost = jnp.abs(array2 - array1[:, None]) + jnp.abs(parity2 - parity1[:, None]) * 5
-    cost = jnp.where(jnp.isnan(cost), 100, cost)
+    cost = _matching_cost(array1, parity1, array2, parity2)
     # Row constants do not change the exact assignment objective. Remove them
     # before summing so dummy costs of 100 do not hide tiny physical cost gaps.
     cost = cost - jnp.min(cost, axis=1, keepdims=True)
+
     perms = jnp.asarray(_IMAGE_PERMUTATIONS)
     totals = jnp.sum(cost[jnp.arange(5)[None, :], perms], axis=1)
     return perms[jnp.argmin(totals)]
