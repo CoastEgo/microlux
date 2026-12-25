@@ -1,4 +1,5 @@
 from functools import partial
+from numbers import Integral
 from typing import NamedTuple, Tuple
 
 import jax
@@ -138,16 +139,36 @@ def _final_magnification_jvp(primals, tangents):
     return _final_magnification(*primals), jnp.vdot(partials, tangents[0])
 
 
-@partial(jax.jit, static_argnames=["default_strategy"])
+def _validate_contour_capacities(capacities):
+    """Check static buffer sizes before tracing the contour loops."""
+    if not isinstance(capacities, tuple) or not capacities:
+        raise ValueError("contour_capacities must be a nonempty tuple of integers")
+    if any(not isinstance(c, Integral) or isinstance(c, bool) for c in capacities):
+        raise TypeError("contour_capacities must contain only integers")
+    # Three spare slots and a closed polygon with at least three distinct nodes.
+    if capacities[0] < 7:
+        raise ValueError("contour_capacities must start with at least 7 slots")
+    if any(a >= b for a, b in zip(capacities, capacities[1:])):
+        raise ValueError("contour_capacities must be strictly increasing")
+    return tuple(map(int, capacities))
+
+
+@partial(jax.jit, static_argnames=["contour_capacities"])
 def contour_integral(
-    trajectory_l, tol, retol, rho, s, q, default_strategy=(60, 80, 150)
+    trajectory_l,
+    tol,
+    retol,
+    rho,
+    s,
+    q,
+    *,
+    contour_capacities: tuple[int, ...] = (60, 140, 290),
 ) -> Tuple[jnp.ndarray, MagnificationInfo]:
     """Integrate one uniform source in the low-mass lens frame.
 
-    Each increment after initialization adds a separately compiled refinement
-    loop at the new cumulative capacity. More stages can reduce work on short
-    contours but increase compilation time. Diagnostics always have space for
-    the sum of the capacity increments.
+    Each capacity after initialization adds a separately compiled refinement
+    loop. More stages can reduce work on short contours but increase compilation
+    time. The last capacity sets the length of the diagnostic arrays.
 
     Forward and reverse derivatives use the final mesh and the implicit
     lens equation. They hold the refinement decisions fixed.
@@ -165,9 +186,12 @@ def contour_integral(
             [`microlux.extended_light_curve`][] for arbitrary positive input ratios.
             An existing internal position with `q > 1` transforms as
             `(trajectory_l, q) -> (s - trajectory_l, 1/q)`.
-        default_strategy (tuple): Successive contour capacity increments.
-            For example, `(60, 80, 150)` gives limits of 60, 140 and 290
-            samples. The first increment also determines the initial mesh.
+        contour_capacities (tuple): Strictly increasing integer buffer sizes.
+            The first size must be at least 7. The initial mesh uses three
+            fewer samples than this size, including the closing endpoint.
+            For example, `(30, 60, 120, 480)` starts with 27 samples and
+            refines at capacities 60, 120 and 480. A single size disables
+            expansion.
 
     Returns:
         tuple: Magnification and [`MagnificationInfo`][microlux.MagnificationInfo]
@@ -176,14 +200,15 @@ def contour_integral(
             the capacity and recompute.
     """
 
-    return _contour_integral(trajectory_l, tol, retol, rho, s, q, default_strategy)
+    contour_capacities = _validate_contour_capacities(contour_capacities)
+    return _contour_integral(trajectory_l, tol, retol, rho, s, q, contour_capacities)
 
 
 def _contour_integral(
-    trajectory_l, tol, retol, rho, s, q, default_strategy, *, astrometry=False
+    trajectory_l, tol, retol, rho, s, q, contour_capacities, *, astrometry=False
 ):
-    initial_capacity = default_strategy[0]
-    total_capacity = sum(default_strategy)
+    initial_capacity = contour_capacities[0]
+    total_capacity = contour_capacities[-1]
     init_args = lax.stop_gradient((rho, s, q, trajectory_l, tol, retol))
     initial = contour_init(
         *init_args, inite=initial_capacity - 3, n_ite=initial_capacity
@@ -213,12 +238,12 @@ def _contour_integral(
         error = state.error._replace(mag=mag[None])
         return result, MagnificationInfo(trajectory_l, rho, s, q, roots, error)
 
-    last = len(default_strategy) - 1
+    last = len(contour_capacities) - 1
 
     def solve_layer(state, layer):
+        capacity = contour_capacities[layer]
         if layer:
-            state = _expand_contour_state(state, default_strategy[layer])
-        capacity = len(state.roots.theta)
+            state = _expand_contour_state(state, capacity - len(state.roots.theta))
 
         def needs_refinement(carry):
             current, requested = carry

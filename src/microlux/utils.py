@@ -225,7 +225,7 @@ def warn_length_not_enough(required_length, Max_length):
     if required_length < Max_length - 2:
         return
     warnings.warn(
-        "No enough space to insert new samplings, which may cause the error larger than the tolerance. Current length vs max length: {} vs {}. Consider incresing default_strategy parameters.".format(
+        "No enough space to insert new samplings, which may cause the error larger than the tolerance. Current length vs max length: {} vs {}. Increase the last value in contour_capacities.".format(
             required_length, Max_length - 2
         )
     )

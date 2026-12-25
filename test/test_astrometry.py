@@ -31,7 +31,7 @@ def test_extended_astrometry():
         disk_reference(z, d, q, rho) for z, d in zip(np.asarray(u), np.asarray(s))
     ]
     mag, shift, info = extended_astrometry(
-        u, s, q, rho, default_strategy=(60, 500), return_info=True
+        u, s, q, rho, contour_capacities=(60, 560), return_info=True
     )
     assert not info.error_state.exceed_flag.any()
     assert np.count_nonzero(info.roots_state.Is_create[1, 3]) == 2
@@ -44,7 +44,7 @@ def test_automatic_point_source_and_forced_disk():
     u = jnp.array([1.0 + 0.9j, 0.036 + 0.262j, 2.0 + 0.4j])
     s = jnp.array([0.9, 0.9, 1.1])
     q, rho = 0.2, 0.01
-    options = dict(default_strategy=(60, 500), return_info=True)
+    options = dict(contour_capacities=(60, 560), return_info=True)
     a, d, info = extended_astrometry(u, s, q, rho, **options)
     point = info.roots_state.sample_num == 0
     np.testing.assert_array_equal(point, [True, False, True])
@@ -71,7 +71,7 @@ def test_automatic_point_source_and_forced_disk():
 def test_astrometric_contour_rollback():
     u = jnp.array([0.036 + 0.262j])
     args = (u, 0.9, 0.2, 0.01)
-    options = dict(default_strategy=(60,), point_source_tol=None, return_info=True)
+    options = dict(contour_capacities=(60,), point_source_tol=None, return_info=True)
     with pytest.warns(UserWarning, match="No enough space"):
         short = jax.block_until_ready(
             extended_astrometry(*args, tol=2e-4, retol=2e-4, **options)
@@ -87,7 +87,7 @@ def test_mixed_astrometry_gradients():
     def observables(p):
         x, y, rho, s, q = p
         u = jnp.array([1.0 + 0.9j, 0.036 + 0.262j]) + x + 1j * y
-        a, d = extended_astrometry(u, s, q, rho, default_strategy=(60, 500))
+        a, d = extended_astrometry(u, s, q, rho, contour_capacities=(60, 560))
         return jnp.stack((a, d.real, d.imag), axis=1)
 
     p = jnp.array([0.0, 0.0, 0.01, 0.9, 0.2])
@@ -111,7 +111,7 @@ def test_extended_astrometry_gradients():
             tol=1e-5,
             retol=1e-5,
             point_source_tol=None,
-            default_strategy=(60, 500),
+            contour_capacities=(60, 560),
         )
         return jnp.array([mag[0], shift[0].real, shift[0].imag])
 
@@ -139,7 +139,7 @@ def test_limb_darkened_first_moment():
         s,
         q,
         rho,
-        default_strategy=(60, 500),
+        contour_capacities=(60, 560),
         limb_darkening=ld,
         n_annuli=4,
         return_info=True,
@@ -167,7 +167,7 @@ def test_mixed_limb_darkening_gradients_and_info(n_annuli):
             0.9,
             q,
             jnp.float32(0.01),
-            default_strategy=(60, 500),
+            contour_capacities=(60, 560),
             limb_darkening=ld,
             n_annuli=n_annuli,
             return_info=True,
@@ -189,7 +189,7 @@ def test_faint_images_close_at_large_distance():
     # by < 1e-9. Independent roots at 0 and 2*pi leave a spurious open edge.
     u = jnp.array([-2.2 + 8.56j, 16.0 + 12j, 8.0 + 4j])
     _, shift = extended_astrometry(
-        u, 3.5, 0.6, 0.0016, point_source_tol=None, default_strategy=(60,)
+        u, 3.5, 0.6, 0.0016, point_source_tol=None, contour_capacities=(60,)
     )
     _, point_shift = point_astrometry(u, 3.5, 0.6)
     np.testing.assert_allclose(shift, point_shift, rtol=0, atol=1e-9)
@@ -332,7 +332,7 @@ def test_centroid_gradient_near_axial_cusp():
             0.9,
             0.2,
             0.01,
-            default_strategy=(60, 180, 460),
+            contour_capacities=(60, 240, 700),
             return_info=True,
         )
         return shift.real[0], (

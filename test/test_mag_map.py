@@ -98,7 +98,7 @@ if __name__ == "__main__":
             tol=1e-3,
             retol=1e-3,
             return_info=True,
-            default_strategy=(30, 30, 60, 120, 240, 480),
+            contour_capacities=(30, 60, 120, 240, 480, 960),
         )
         return uniform_mag, info.roots_state.sample_num, info.error_state.exceed_flag
 

@@ -41,7 +41,7 @@ def test_hidden_caustic_crossing_between_three_image_nodes():
         rho=0.003,
         s=1.57,
         q=4e-6,
-        default_strategy=(30, 30, 60, 120),
+        contour_capacities=(30, 60, 120, 240),
     )
     assert np.count_nonzero(info.roots_state.Is_create[3]) == 2
     assert not info.error_state.exceed_flag

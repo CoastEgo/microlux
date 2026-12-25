@@ -1,6 +1,5 @@
 from functools import partial, wraps
 from numbers import Real
-from typing import Tuple
 
 import jax
 import jax.numpy as jnp
@@ -13,7 +12,7 @@ from .basic_function import (
     to_lowmass,
     verify,
 )
-from .countour import _contour_integral, contour_integral
+from .countour import _contour_integral, _validate_contour_capacities, contour_integral
 from .limb_darkening import (
     _adaptive_disks,
     _caustic_radii,
@@ -147,7 +146,7 @@ def _point_flux_moment(s, q, source, roots, mask):
 @partial(
     jax.jit,
     static_argnames=[
-        "default_strategy",
+        "contour_capacities",
         "return_info",
         "limb_darkening_coeff",
         "n_annuli",
@@ -165,8 +164,8 @@ def binary_mag(
     times: jnp.ndarray,
     tol=1e-2,
     retol=0.001,
-    default_strategy: Tuple[int] = (30, 30, 60, 360),
     *,
+    contour_capacities: tuple[int, ...] = (30, 60, 120, 480),
     return_info: bool = False,
     limb_darkening_coeff: float | None = None,
     n_annuli: int | None = None,
@@ -202,8 +201,9 @@ def binary_mag(
             integration. Defaults to `1e-2`.
         retol (float): Relative tolerance for contour and radial integration.
             Defaults to `1e-3`.
-        default_strategy (tuple): Successive contour capacity increments.
-            The default starts with 30 slots and refines at 60, 120 and 480.
+        contour_capacities (tuple): Strictly increasing integer buffer sizes.
+            The first size must be at least 7. The default starts with 30
+            slots and refines at 60, 120 and 480.
             Each additional stage compiles a separate loop. If
             `info.error_state.exceed_flag` is set, increase the capacity
             and recompute before using gradients.
@@ -254,7 +254,7 @@ def binary_mag(
         rho,
         tol,
         retol,
-        default_strategy=default_strategy,
+        contour_capacities=contour_capacities,
         return_info=return_info,
         limb_darkening=limb_darkening_instance,
         n_annuli=n_annuli,
@@ -268,7 +268,7 @@ def _jit_extended(function):
     compiled = jax.jit(
         function,
         static_argnames=(
-            "default_strategy",
+            "contour_capacities",
             "return_info",
             "limb_darkening",
             "n_annuli",
@@ -300,8 +300,8 @@ def extended_light_curve(
     rho,
     tol=1e-2,
     retol=0.001,
-    default_strategy: Tuple[int] = (30, 30, 60, 360),
     *,
+    contour_capacities: tuple[int, ...] = (30, 60, 120, 480),
     return_info: bool = False,
     limb_darkening: AbstractLimbDarkening | None = None,
     n_annuli: int | None = None,
@@ -330,8 +330,9 @@ def extended_light_curve(
             integration. Defaults to `1e-2`.
         retol (float): Relative tolerance for contour and radial integration.
             Defaults to `1e-3`.
-        default_strategy (tuple): Successive contour capacity increments.
-            The default starts with 30 slots and refines at 60, 120 and 480.
+        contour_capacities (tuple): Strictly increasing integer buffer sizes.
+            The first size must be at least 7. The default starts with 30
+            slots and refines at 60, 120 and 480.
             Each additional stage compiles a separate loop. If
             `info.error_state.exceed_flag` is set, increase the capacity
             and recompute before using gradients.
@@ -363,8 +364,9 @@ def extended_light_curve(
         traced coefficient still uses adaptive disks at zero.
         If `converged` is false, increase
         `max_ld_evaluations`. If `contour_exceeded` is true, increase
-        `default_strategy`. The returned magnification uses the last available
-        mesh in either case. The radial estimate excludes contour error.
+        the last value in `contour_capacities`. In either case the returned
+        magnification uses the last available mesh. The radial estimate
+        excludes contour error.
         It gives no guarantee on total error or derivatives. Autodiff holds
         the selected radii and contour meshes fixed. Check gradients with
         tighter tolerances, especially close to caustics.
@@ -389,6 +391,7 @@ def extended_light_curve(
             [`microlux.MagnificationInfo`][] for fields and diagnostic semantics.
     """
 
+    contour_capacities = _validate_contour_capacities(contour_capacities)
     s = jnp.broadcast_to(jnp.asarray(s), trajectory.shape)
 
     # Exchange mass labels via a pi rotation of the complete COM trajectory.
@@ -405,7 +408,7 @@ def extended_light_curve(
         rho = jnp.asarray(rho, dtype=jnp.float64)
     profile = _radial_profile(rho, limb_darkening, n_annuli)
     if return_info:
-        empty = _empty_state(default_strategy, profile)
+        empty = _empty_state(contour_capacities[-1], profile)
 
     def evaluate_epoch(epoch):
         use_point, point_mag, position, separation = epoch
@@ -425,7 +428,7 @@ def extended_light_curve(
                 rho,
                 tol,
                 retol,
-                default_strategy,
+                contour_capacities,
                 profile,
                 point_mag=point_mag,
                 max_ld_evaluations=max_ld_evaluations,
@@ -438,8 +441,8 @@ def extended_light_curve(
     return lax.map(evaluate_epoch, (cond, mag, trajectory_l, s))
 
 
-def _empty_state(strategy, profile):
-    roots, error = get_default_state(sum(strategy))
+def _empty_state(capacity, profile):
+    roots, error = get_default_state(capacity)
     if isinstance(profile, LinearLimbDarkening):
         error = error._replace(
             limb_darkening=LimbDarkeningInfo(0, 0.0, 0.0, True, False)
@@ -474,7 +477,7 @@ def _source_integral(
     rho,
     tol,
     retol,
-    default_strategy,
+    contour_capacities,
     profile,
     *,
     point_mag,
@@ -494,11 +497,17 @@ def _source_integral(
                 radius,
                 s,
                 q,
-                default_strategy,
+                contour_capacities,
                 astrometry=True,
             )
         return contour_integral(
-            position, absolute, relative, radius, s, q, default_strategy
+            position,
+            absolute,
+            relative,
+            radius,
+            s,
+            q,
+            contour_capacities=contour_capacities,
         )
 
     if profile is None:
@@ -507,7 +516,7 @@ def _source_integral(
         outer = None
         if return_info:
             outer = MagnificationInfo(
-                position, rho, s, q, *get_default_state(sum(default_strategy))
+                position, rho, s, q, *get_default_state(contour_capacities[-1])
             )
         return _adaptive_disks(
             disk,
@@ -547,8 +556,8 @@ def extended_astrometry(
     rho,
     tol=2e-4,
     retol=2e-4,
-    default_strategy=(60, 180, 460, 1300),
     *,
+    contour_capacities: tuple[int, ...] = (60, 240, 700, 2000),
     point_source_tol=1e-4,
     return_info=False,
     limb_darkening=None,
@@ -566,7 +575,9 @@ def extended_astrometry(
         rho (float): Positive source radius in Einstein radii.
         tol (float): Absolute magnification tolerance.
         retol (float): Relative magnification tolerance.
-        default_strategy (tuple): Successive contour capacity increments.
+        contour_capacities (tuple): Strictly increasing integer buffer sizes.
+            The first size must be at least 7. The last size sets the length
+            of the contour diagnostics.
         point_source_tol (float | None): Target absolute centroid error in
             Einstein radii for the point-source approximation only. Set to
             `None` to integrate every disk. Defaults to `1e-4`.
@@ -598,8 +609,8 @@ def extended_astrometry(
         Autodiff holds the branch and mesh fixed. Point-source epochs have
         zero derivative with respect to `rho`. To check gradients, set
         `point_source_tol=None`, tighten `tol` and `retol`, and check
-        `exceed_flag`. Increase `default_strategy` for contour overflow or
-        `max_ld_evaluations` for radial nonconvergence.
+        `exceed_flag`. Increase the last value in `contour_capacities` for
+        contour overflow or `max_ld_evaluations` for radial nonconvergence.
         Limb darkening uses the same radial weights for flux and first moment
         before forming their ratio. See [`microlux.extended_light_curve`][]
         for the radial error estimate and capacity controls. For fixed annuli,
@@ -611,6 +622,7 @@ def extended_astrometry(
         center before selecting a branch, so the same root solver limitations
         apply. A contour sample exactly at a lens can also give invalid results.
     """
+    contour_capacities = _validate_contour_capacities(contour_capacities)
     swap = q > 1.0
     if limb_darkening is not None:
         # Annular radii are float64. Match the point and disk diagnostics in cond.
@@ -626,7 +638,7 @@ def extended_astrometry(
             rho,
             tol,
             retol,
-            default_strategy,
+            contour_capacities,
             profile,
             point_mag=point_mag,
             max_ld_evaluations=max_ld_evaluations,
@@ -652,7 +664,7 @@ def extended_astrometry(
             sep, q_l, source, roots, mask & use_point[:, None]
         )
         if return_info:
-            empty = _empty_state(default_strategy, profile)
+            empty = _empty_state(contour_capacities[-1], profile)
 
         def evaluate_epoch(row):
             use, a, m, position, separation, center_mag = row

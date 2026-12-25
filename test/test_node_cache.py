@@ -92,7 +92,25 @@ def test_refinement_prioritizes_largest_errors_in_angular_order(scores):
 
 
 @pytest.mark.fast
-def test_custom_strategy_traces_each_refinement_capacity(monkeypatch):
+@pytest.mark.parametrize(
+    "capacities, error, message",
+    [
+        ((), ValueError, "nonempty"),
+        ((6,), ValueError, "at least 7"),
+        ((30, 60, 60), ValueError, "strictly increasing"),
+        ((30, 60, 48), ValueError, "strictly increasing"),
+        ((30, 60.5), TypeError, "integers"),
+    ],
+)
+def test_invalid_contour_capacities(capacities, error, message):
+    with pytest.raises(error, match=f"contour_capacities.*{message}"):
+        contour_integral(
+            0.7 + 0.2j, 0.01, 0.001, 0.01, 0.9, 0.2, contour_capacities=capacities
+        )
+
+
+@pytest.mark.fast
+def test_custom_capacities_trace_each_refinement_layer(monkeypatch):
     capacities = []
 
     def record_step(state):
@@ -100,9 +118,10 @@ def test_custom_strategy_traces_each_refinement_capacity(monkeypatch):
         return while_body_fun(state)
 
     monkeypatch.setattr(countour, "while_body_fun", record_step)
-    strategy = (30, 18, 32, 60, 100)
     jax.eval_shape(
-        lambda z: contour_integral(z, 0.01, 0.001, 0.01, 0.9, 0.2, strategy),
+        lambda z: contour_integral(
+            z, 0.01, 0.001, 0.01, 0.9, 0.2, contour_capacities=(30, 48, 80, 140, 240)
+        ),
         0.7 + 0.2j,
     )
     assert capacities == [48, 80, 140, 240]
@@ -133,7 +152,7 @@ def test_node_cache_follows_growth_and_capacity_rollback():
     # The public result rolls back as a whole and never exposes the cache.
     with pytest.warns(UserWarning, match=rf"{int(requested)} vs 28"):
         mag, info = jax.block_until_ready(
-            contour_integral(zeta, 1e-3, 1e-3, rho, s, q, (30,))
+            contour_integral(zeta, 1e-3, 1e-3, rho, s, q, contour_capacities=(30,))
         )
     assert isinstance(info, MagnificationInfo)
     assert len(info) == 6
