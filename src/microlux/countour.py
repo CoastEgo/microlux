@@ -103,7 +103,8 @@ def _integral_on_mesh(geometry, roots_state, *, astrometry=False):
     # Use finite placeholders before differentiating through the padded contour.
     roots = jnp.where(mask, roots, 100.0)
     parity = jnp.where(mask, roots_state.parity, 0.0)
-    theta = jnp.where(mask, roots_state.theta, 0.0)
+    # Keep one angle per source node until we need to broadcast over images.
+    theta = jnp.where(jnp.isnan(roots_state.theta), 0.0, roots_state.theta)
     zeta_l = get_zeta_l(rho, x + 1j * y, theta)
     roots = refine_gradient(zeta_l, q, s, roots)
 

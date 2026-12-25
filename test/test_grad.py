@@ -6,11 +6,23 @@ import pytest
 import VBMicrolensing
 from matplotlib import gridspec
 from microlux import binary_mag, contour_integral, MagnificationInfo, to_lowmass
-from microlux.basic_function import get_poly_coff, get_zeta_l
+from microlux.basic_function import get_poly_coff, get_zeta_l, refine_gradient
 from microlux.solution import get_real_roots
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from scipy.optimize import approx_fprime
 from test_util import VBM_light_curve
+
+
+@pytest.mark.fast
+def test_implicit_image_derivative_at_zero_shear():
+    # At q = 1, s = 2, the image 1 + i*y maps to 1 + i*v on the symmetry axis.
+    # Inverting v = y - y/(1 + y**2) at y = 1 gives
+    # y = 1 + h - h**2/4 + 3*h**3/8 + O(h**4), with h = v - 1/2.
+    def image_y(v):
+        return refine_gradient(1 + 1j * v, 1.0, 2.0, 1.0 + 1j).imag
+
+    third = jax.grad(jax.grad(jax.grad(image_y)))
+    assert third(0.5) == pytest.approx(2.25, abs=1e-12)
 
 
 @pytest.mark.fast
