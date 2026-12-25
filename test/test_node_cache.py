@@ -118,8 +118,9 @@ def test_custom_capacities_trace_each_refinement_layer(monkeypatch):
         return while_body_fun(state)
 
     monkeypatch.setattr(countour, "while_body_fun", record_step)
+    # Trace the patched loop even if this schedule is already in the JIT cache.
     jax.eval_shape(
-        lambda z: contour_integral(
+        lambda z: contour_integral.__wrapped__(
             z, 0.01, 0.001, 0.01, 0.9, 0.2, contour_capacities=(30, 48, 80, 140, 240)
         ),
         0.7 + 0.2j,
