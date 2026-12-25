@@ -812,7 +812,7 @@
 
 
 <h2 id="microlux.binary_mag" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">binary_mag</span><span class="p">(</span><span class="n">t_0</span><span class="p">,</span> <span class="n">u_0</span><span class="p">,</span> <span class="n">t_E</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">alpha_deg</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening_coeff</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">32</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">binary_mag</span><span class="p">(</span><span class="n">t_0</span><span class="p">,</span> <span class="n">u_0</span><span class="p">,</span> <span class="n">t_E</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">alpha_deg</span><span class="p">,</span> <span class="n">times</span><span class="p">:</span> <span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">contour_capacities</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">600</span><span class="p">),</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening_coeff</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">32</span><span class="p">)</span></code>
 
 <a href="#microlux.binary_mag" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -924,13 +924,18 @@ Defaults to <code>1e-3</code>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
-            <b><code>default_strategy</code></b>
+            <b><code>contour_capacities</code></b>
               (<code><span title="tuple">tuple</span></code>, default:
-                  <code>(30, 30, 60, 120, 240)</code>
+                  <code>(30, 60, 120, 600)</code>
 )
           –
           <div class="doc-md-description">
-            <p>Successive contour capacity increments.
+            <p>Strictly increasing integer buffer sizes.
+The first size must be at least 7. The default starts with 30
+slots and refines at 60, 120 and 600.
+Each additional stage compiles a separate loop. If
+<code>info.error_state.exceed_flag</code> is set, increase the capacity
+and recompute before using gradients.
 See <a class="autorefs autorefs-internal" href="#microlux.contour_integral"><code>microlux.contour_integral</code></a>.</p>
           </div>
         </li>
@@ -1121,7 +1126,7 @@ one are supported by exchanging mass labels internally; see
 
 
 <h2 id="microlux.extended_light_curve" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_light_curve</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="n">default_strategy</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">240</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="p">:</span> <span class="n">AbstractLimbDarkening</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">32</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_light_curve</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.001</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">contour_capacities</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">,</span> <span class="mi">120</span><span class="p">,</span> <span class="mi">600</span><span class="p">),</span> <span class="n">return_info</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="p">:</span> <span class="n">AbstractLimbDarkening</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">32</span><span class="p">)</span></code>
 
 <a href="#microlux.extended_light_curve" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -1199,13 +1204,18 @@ Defaults to <code>1e-3</code>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
-            <b><code>default_strategy</code></b>
+            <b><code>contour_capacities</code></b>
               (<code><span title="tuple">tuple</span></code>, default:
-                  <code>(30, 30, 60, 120, 240)</code>
+                  <code>(30, 60, 120, 600)</code>
 )
           –
           <div class="doc-md-description">
-            <p>Successive contour capacity increments.</p>
+            <p>Strictly increasing integer buffer sizes.
+The first size must be at least 7. The default starts with 30
+slots and refines at 60, 120 and 600.
+Each additional stage compiles a separate loop. If
+<code>info.error_state.exceed_flag</code> is set, increase the capacity
+and recompute before using gradients.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -1274,8 +1284,9 @@ annuli or uniform sources, including a static zero coefficient. A
 traced coefficient still uses adaptive disks at zero.
 If <code>converged</code> is false, increase
 <code>max_ld_evaluations</code>. If <code>contour_exceeded</code> is true, increase
-<code>default_strategy</code>. The returned magnification uses the last available
-mesh in either case. The radial estimate excludes contour error.
+the last value in <code>contour_capacities</code>. In either case the returned
+magnification uses the last available mesh. The radial estimate
+excludes contour error.
 It gives no guarantee on total error or derivatives. Autodiff holds
 the selected radii and contour meshes fixed. Check gradients with
 tighter tolerances, especially close to caustics.</p>
@@ -1426,31 +1437,63 @@ The profile is a static JIT argument.</p>
 
 
 <h2 id="microlux.contour_integral" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">contour_integral</span><span class="p">(</span><span class="n">trajectory_l</span><span class="p">,</span> <span class="n">tol</span><span class="p">,</span> <span class="n">retol</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">default_strategy</span><span class="o">=</span><span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">80</span><span class="p">,</span> <span class="mi">150</span><span class="p">))</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">MagnificationInfo</span><span class="p">]</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">contour_integral</span><span class="p">(</span><span class="n">trajectory_l</span><span class="p">,</span> <span class="n">tol</span><span class="p">,</span> <span class="n">retol</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">contour_capacities</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">140</span><span class="p">,</span> <span class="mi">290</span><span class="p">))</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">jnp</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">MagnificationInfo</span><span class="p">]</span></code>
 
 <a href="#microlux.contour_integral" class="headerlink" title="Permanent link">¤</a></h2>
 
 
     <div class="doc doc-contents first">
 
-        <p>Perform adaptive contour integration with pre-define shaped array.
-This function is used to reduce the memory usage and improve the performance of the contour integration. The reason is that the optimal fixed array length
-is hard to determine before the code runs which the basic requirement for JIT compilation. If the array length is too small, the adaptive contour integration will stop
-early and the error will be larger than the tolerance. If the array length is too large, it will cause the waste of memory and time. This waste is linear with the array length.
-So we use this pre-define shaped array to solve this problem.</p>
-<p>Derivatives use implicit image-root differentiation on the final selected
-contour mesh, supporting forward- and reverse-mode autodiff. Adaptive mesh
-selection is not differentiated.</p>
+        <p>Integrate one uniform source in the low-mass lens frame.</p>
+<p>Each capacity after initialization adds a separately compiled refinement
+loop. More stages can reduce work on short contours but increase compilation
+time. The last capacity sets the length of the diagnostic arrays.</p>
+<p>Forward and reverse derivatives use the final mesh and the implicit
+lens equation. They hold the refinement decisions fixed.
+Check convergence separately for gradients near a caustic.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
     <ul>
         <li class="doc-section-item field-body">
             <b><code>trajectory_l</code></b>
+              (<code><span title="complex">complex</span></code>)
           –
           <div class="doc-md-description">
-            <p>Source position in the low-mass lens coordinate system.
-For <code>0 &lt; q &lt;= 1</code>, convert center-of-mass coordinates with <code>to_lowmass</code>.</p>
+            <p>Source position in the low-mass lens frame.
+Convert center-of-mass coordinates with <code>to_lowmass</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>tol</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Absolute magnification tolerance.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>retol</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Relative magnification tolerance.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>rho</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Angular source radius in Einstein-radius units.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>s</code></b>
+              (<code><span title="float">float</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Projected lens separation in Einstein-radius units.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -1466,30 +1509,36 @@ An existing internal position with <code>q &gt; 1</code> transforms as
           </div>
         </li>
         <li class="doc-section-item field-body">
-            <b><code>default_strategy</code></b>
+            <b><code>contour_capacities</code></b>
+              (<code><span title="tuple">tuple</span></code>, default:
+                  <code>(60, 140, 290)</code>
+)
           –
           <div class="doc-md-description">
-            <p>The default strategy for the contour integration. The array length will be added gradually according to this strategy.
-For example, if the default_strategy is (60, 80, 150), the array length in each layer will be 60, 140, 290, respectively.</p>
+            <p>Strictly increasing integer buffer sizes.
+The first size must be at least 7. The initial mesh uses three
+fewer samples than this size, including the closing endpoint.
+For example, <code>(30, 60, 120, 480)</code> starts with 27 samples and
+refines at capacities 60, 120 and 480. A single size disables
+expansion.</p>
           </div>
         </li>
     </ul>
-        <p>For other parameters: please see at <a class="autorefs autorefs-internal" href="#microlux.binary_mag"><code>microlux.binary_mag</code></a></p>
 
 
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-<b><code>result</code></b> (              <code><span title="typing.Tuple">Tuple</span>[<span title="jax.numpy.ndarray">ndarray</span>, <a class="autorefs autorefs-internal" title="MagnificationInfo (microlux.utils.MagnificationInfo)" href="../utils/#microlux.MagnificationInfo">MagnificationInfo</a>]</code>
+<b><code>tuple</code></b> (              <code><span title="typing.Tuple">Tuple</span>[<span title="jax.numpy.ndarray">ndarray</span>, <a class="autorefs autorefs-internal" title="MagnificationInfo (microlux.utils.MagnificationInfo)" href="../utils/#microlux.MagnificationInfo">MagnificationInfo</a>]</code>
 )          –
           <div class="doc-md-description">
-            <p>A tuple <code>(magnification, info)</code>, where <code>info</code> is a
-<a class="autorefs autorefs-internal" href="../utils/#microlux.MagnificationInfo"><code>MagnificationInfo</code></a> for one epoch.</p>
+            <p>Magnification and <a class="autorefs autorefs-internal" href="../utils/#microlux.MagnificationInfo"><code>MagnificationInfo</code></a>
+for one epoch. If <code>info.error_state.exceed_flag</code> is true, the
+last available mesh may miss the requested tolerance. Increase
+the capacity and recompute.</p>
           </div>
         </li>
     </ul>
-        <p>If the contour capacity is exhausted, <code>info.error_state.exceed_flag</code> is True and the requested
-tolerance may be unmet. Increase <code>default_strategy</code> and recompute to allow further refinement.</p>
 
 
     </div>
@@ -1586,7 +1635,7 @@ positions exactly on the binary axis or fail at a lens position.</p>
 
 
 <h2 id="microlux.extended_astrometry" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_astrometry</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">default_strategy</span><span class="o">=</span><span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">180</span><span class="p">,</span> <span class="mi">460</span><span class="p">,</span> <span class="mi">1300</span><span class="p">),</span> <span class="o">*</span><span class="p">,</span> <span class="n">point_source_tol</span><span class="o">=</span><span class="mf">0.0001</span><span class="p">,</span> <span class="n">return_info</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">microlux</span><span class="o">.</span><span class="n">extended_astrometry</span><span class="p">(</span><span class="n">trajectory</span><span class="p">,</span> <span class="n">s</span><span class="p">,</span> <span class="n">q</span><span class="p">,</span> <span class="n">rho</span><span class="p">,</span> <span class="n">tol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="n">retol</span><span class="o">=</span><span class="mf">0.0002</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">contour_capacities</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="mi">60</span><span class="p">,</span> <span class="mi">240</span><span class="p">,</span> <span class="mi">700</span><span class="p">,</span> <span class="mi">2000</span><span class="p">),</span> <span class="n">point_source_tol</span><span class="o">=</span><span class="mf">0.0001</span><span class="p">,</span> <span class="n">return_info</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">limb_darkening</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">n_annuli</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_ld_evaluations</span><span class="o">=</span><span class="mi">32</span><span class="p">)</span></code>
 
 <a href="#microlux.extended_astrometry" class="headerlink" title="Permanent link">¤</a></h2>
 
@@ -1653,13 +1702,15 @@ scalar or shape <code>(N,)</code>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
-            <b><code>default_strategy</code></b>
+            <b><code>contour_capacities</code></b>
               (<code><span title="tuple">tuple</span></code>, default:
-                  <code>(60, 180, 460, 1300)</code>
+                  <code>(60, 240, 700, 2000)</code>
 )
           –
           <div class="doc-md-description">
-            <p>Successive contour capacity increments.</p>
+            <p>Strictly increasing integer buffer sizes.
+The first size must be at least 7. The last size sets the length
+of the contour diagnostics.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -1761,8 +1812,8 @@ these tolerances bounds the error in the shift or its derivatives.</p>
 <p>Autodiff holds the branch and mesh fixed. Point-source epochs have
 zero derivative with respect to <code>rho</code>. To check gradients, set
 <code>point_source_tol=None</code>, tighten <code>tol</code> and <code>retol</code>, and check
-<code>exceed_flag</code>. Increase <code>default_strategy</code> for contour overflow or
-<code>max_ld_evaluations</code> for radial nonconvergence.
+<code>exceed_flag</code>. Increase the last value in <code>contour_capacities</code> for
+contour overflow or <code>max_ld_evaluations</code> for radial nonconvergence.
 Limb darkening uses the same radial weights for flux and first moment
 before forming their ratio. See <a class="autorefs autorefs-internal" href="#microlux.extended_light_curve"><code>microlux.extended_light_curve</code></a>
 for the radial error estimate and capacity controls. For fixed annuli,
