@@ -60,27 +60,27 @@ def Quadrupole_test(rho, s, q, zeta, z, cond, tol=1e-2):
     cG = 3
     cP = 4  # tunable parameters vbbl 2018 + version=3.6.2 choose cQ=3,cG=miu_G (vbbl typo) ,cP=4
 
-    # basic derivatives
-    fz0 = lambda z: -m1 / (z - s) - m2 / z
-    fz1 = lambda z: m1 / (z - s) ** 2 + m2 / z**2
-    fz2 = lambda z: -2 * m1 / (z - s) ** 3 - 2 * m2 / z**3
-    fz3 = lambda z: 6 * m1 / (z - s) ** 4 + 6 * m2 / z**4
-    J = lambda z: 1 - fz1(z) * jnp.conj(fz1(z))
+    # Reuse both reciprocals in the deflection and its derivatives.
+    a, b = 1 / (z - s), 1 / z
+    f0 = -m1 * a - m2 * b
+    f1 = m1 * a**2 + m2 * b**2
+    f2 = -2 * (m1 * a**3 + m2 * b**3)
+    f3 = 6 * (m1 * a**4 + m2 * b**4)
+    J = 1 - dot_product(f1, f1)
 
-    ####Quadrupole test
+    # Quadrupole and cusp tests
+    shared = 3 * jnp.conj(f1) ** 3 * f2**2
     miu_Q = jnp.abs(
         -2
         * jnp.real(
-            3 * jnp.conj(fz1(z)) ** 3 * fz2(z) ** 2
-            - (3 - 3 * J(z) + J(z) ** 2 / 2) * jnp.abs(fz2(z)) ** 2
-            + J(z) * jnp.conj(fz1(z)) ** 2 * fz3(z)
+            shared
+            - (3 - 3 * J + J**2 / 2) * dot_product(f2, f2)
+            + J * jnp.conj(f1) ** 2 * f3
         )
-        / (J(z) ** 5)
+        / J**5
     )
-
-    # cusp test
-    miu_C = jnp.abs(jnp.imag(3 * jnp.conj(fz1(z)) ** 3 * fz2(z) ** 2) / (J(z) ** 5))
-    mag = jnp.sum(jnp.where(cond, jnp.abs(1 / J(z)), 0), axis=1)
+    miu_C = jnp.abs(jnp.imag(shared) / J**5)
+    mag = jnp.sum(jnp.where(cond, jnp.abs(1 / J), 0), axis=1)
     cond1 = (
         jnp.sum(jnp.where(cond, (miu_Q + miu_C), 0), axis=1)
         * cQ
@@ -88,11 +88,12 @@ def Quadrupole_test(rho, s, q, zeta, z, cond, tol=1e-2):
         < tol
     )
 
-    ####ghost image test
-    zwave = jnp.conj(zeta) - fz0(z)
-    J_wave = 1 - fz1(z) * fz1(zwave)
-    J3 = J_wave * fz2(jnp.conj(z)) * fz1(z)
-    miu_G = jnp.abs((J3 - jnp.conj(J3) * fz1(zwave)) / (J(z) * J_wave**2))
+    # Ghost image test
+    zwave = jnp.conj(zeta) - f0
+    f1_wave = m1 / (zwave - s) ** 2 + m2 / zwave**2
+    J_wave = 1 - f1 * f1_wave
+    J3 = J_wave * jnp.conj(f2) * f1
+    miu_G = jnp.abs((J3 - jnp.conj(J3) * f1_wave) / (J * J_wave**2))
     miu_G = jnp.where(cond, 0, miu_G)
     cond2 = ((rho + 1e-3) * miu_G * cG < 1).all(axis=1)  # all() is same with VBBL code
 
